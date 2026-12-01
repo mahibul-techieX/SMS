@@ -23,10 +23,7 @@ import {
   Layers,
   Sparkles,
   BarChart3,
-  Building2,
-  FileText,
-  UserCheck,
-  Send
+  Building2
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -68,7 +65,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [chartMode, setChartMode] = useState<'class_matrix' | 'monthly_velocity'>('class_matrix');
   const [transactionFilter, setTransactionFilter] = useState<'all' | 'UPI' | 'Cash' | 'Bank'>('all');
   const [transactionSearch, setTransactionSearch] = useState<string>('');
-  const [dashboardFocus, setDashboardFocus] = useState<'all' | 'accountant' | 'teachers'>('all');
 
   // 1. Detailed Class-wise breakdown (ANKUR, MUKUL, 1 to 10)
   const classStats = useMemo(() => {
@@ -168,81 +164,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/70">
-      {/* 0. PERSPECTIVE SWITCHER: EASILY NAVIGATE BETWEEN ACCOUNTANT SECTION & RESULTS CORNER */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2.5 rounded-2xl border border-slate-200/90 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider pl-1.5">
-            Dashboard Desk View:
-          </span>
-          <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200/80">
-            <button
-              type="button"
-              onClick={() => setDashboardFocus('all')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                dashboardFocus === 'all'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              All School Operations
-            </button>
-            <button
-              type="button"
-              onClick={() => setDashboardFocus('accountant')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                dashboardFocus === 'accountant'
-                  ? 'bg-blue-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Wallet className="w-3.5 h-3.5" />
-              <span>Accountant Section</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDashboardFocus('teachers')}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                dashboardFocus === 'teachers'
-                  ? 'bg-indigo-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <GraduationCap className="w-3.5 h-3.5" />
-              <span>Results Corner</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Quick Cross-Navigation Shortcuts */}
-        <div className="flex items-center gap-2">
-          {dashboardFocus !== 'teachers' && (
-            <button
-              type="button"
-              onClick={() => onNavigate('teachers')}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl transition-colors shadow-2xs"
-            >
-              <GraduationCap className="w-3.5 h-3.5" />
-              <span>Open Results Corner →</span>
-            </button>
-          )}
-          {dashboardFocus !== 'accountant' && (
-            <button
-              type="button"
-              onClick={() => onNavigate('collect')}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl transition-colors shadow-2xs"
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>Fee Counter (F3) →</span>
-            </button>
-          )}
-        </div>
-      </div>
-
       {/* ========================================================= */}
       {/* 1. ACCOUNTANT & CASHIER DESK SECTION                      */}
       {/* ========================================================= */}
-      {(dashboardFocus === 'all' || dashboardFocus === 'accountant') && (
-        <section className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+      <section className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col xl:flex-row xl:items-center justify-between gap-5">
           {/* Left: Accounts Desk Context & Terminal Status */}
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-700 to-indigo-900 text-white flex items-center justify-center shadow-xs shrink-0">
@@ -334,23 +259,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <kbd className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1 py-0.2 rounded border border-slate-200">F6</kbd>
             </button>
           </div>
-        </section>
-      )}
+      </section>
 
       {/* Financial Reminders for Accountant */}
-      {(dashboardFocus === 'all' || dashboardFocus === 'accountant') && (
-        <>
-          <BackupReminderBanner onNavigateToBackup={() => onNavigate('backup')} />
-          <PaymentDueNotificationWidget
-            onNavigate={onNavigate}
-            defaultWindowDays={settings.dueNotificationDays || 7}
-          />
-        </>
-      )}
+      <BackupReminderBanner onNavigateToBackup={() => onNavigate('backup')} />
+      <PaymentDueNotificationWidget
+        onNavigate={onNavigate}
+        defaultWindowDays={settings.dueNotificationDays || 7}
+      />
 
       {/* 2. PRIMARY EXECUTIVE FINANCIAL KPI METRIC CARDS (For Accountant & Principal) */}
-      {(dashboardFocus === 'all' || dashboardFocus === 'accountant') && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Today's Collection */}
         <div
           onClick={() => onNavigate('reports')}
@@ -469,163 +388,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       </div>
-      )}
-
-      {/* ========================================================= */}
-      {/* 2. RESULTS CORNER ACADEMIC OPERATIONS DECK                */}
-      {/* ========================================================= */}
-      {(dashboardFocus === 'all' || dashboardFocus === 'teachers') && (
-        <section className="bg-gradient-to-br from-indigo-950 via-indigo-900 to-slate-900 rounded-2xl p-5 text-white shadow-md border border-indigo-700/60 space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-indigo-800/80 pb-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-xl bg-white/10 backdrop-blur-xs text-indigo-300 flex items-center justify-center border border-white/10 shadow-xs shrink-0">
-                <GraduationCap className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base font-black tracking-tight text-white flex items-center gap-2">
-                    <span>Results Corner</span>
-                  </h2>
-                  <span className="text-[10px] font-bold bg-indigo-500/30 text-indigo-200 border border-indigo-400/30 px-2 py-0.5 rounded-full">
-                    Academic Command Center
-                  </span>
-                </div>
-                <p className="text-xs text-indigo-200/80 mt-0.5">
-                  Submit & publish marks, issue daily homework assignments, take roll call, and dispatch 1-click absent alerts
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('teachers')}
-              className="flex items-center gap-2 px-4 py-2.5 bg-white text-indigo-900 hover:bg-indigo-50 text-xs font-bold rounded-xl shadow-md hover:-translate-y-0.5 active:translate-y-0 transition-all self-start md:self-auto shrink-0"
-            >
-              <span>Open Results Corner</span>
-              <ChevronRight className="w-4 h-4 text-indigo-700" />
-            </button>
-          </div>
-
-          {/* 4 Feature Quick Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-1">
-            {/* Card 1: Marks Entry & Exam Results */}
-            <div
-              onClick={() => onNavigate('teachers')}
-              className="bg-white/10 hover:bg-white/15 border border-white/10 hover:border-indigo-400/60 p-4 rounded-xl transition-all duration-200 cursor-pointer group flex flex-col justify-between"
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="w-8 h-8 rounded-lg bg-indigo-500/30 text-indigo-200 flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <FileText className="w-4 h-4 text-white" />
-                  </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">
-                    Term Exams
-                  </span>
-                </div>
-                <h3 className="font-bold text-white text-sm group-hover:text-indigo-200 transition-colors">
-                  Marks & Exam Results
-                </h3>
-                <p className="text-[11px] text-indigo-200/70 leading-relaxed">
-                  Enter student scores, auto-calculate letter grades (A+ to F), and publish directly to Parent App.
-                </p>
-              </div>
-              <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] font-bold text-indigo-300 group-hover:text-white">
-                <span>Enter & Publish Marks</span>
-                <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-
-            {/* Card 2: Homework & Daily Assignments */}
-            <div
-              onClick={() => onNavigate('teachers')}
-              className="bg-white/10 hover:bg-white/15 border border-white/10 hover:border-indigo-400/60 p-4 rounded-xl transition-all duration-200 cursor-pointer group flex flex-col justify-between"
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="w-8 h-8 rounded-lg bg-amber-500/30 text-amber-200 flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <BookOpen className="w-4 h-4 text-white" />
-                  </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                    Assignments
-                  </span>
-                </div>
-                <h3 className="font-bold text-white text-sm group-hover:text-indigo-200 transition-colors">
-                  Homework Publisher
-                </h3>
-                <p className="text-[11px] text-indigo-200/70 leading-relaxed">
-                  Create daily class homework, set due dates, and broadcast 1-click updates to parent WhatsApp groups.
-                </p>
-              </div>
-              <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] font-bold text-amber-300 group-hover:text-white">
-                <span>Publish Homework</span>
-                <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-
-            {/* Card 3: Attendance & Absent Alerts */}
-            <div
-              onClick={() => onNavigate('teachers')}
-              className="bg-white/10 hover:bg-white/15 border border-white/10 hover:border-indigo-400/60 p-4 rounded-xl transition-all duration-200 cursor-pointer group flex flex-col justify-between"
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="w-8 h-8 rounded-lg bg-rose-500/30 text-rose-200 flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <UserCheck className="w-4 h-4 text-white" />
-                  </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
-                    Roll Call
-                  </span>
-                </div>
-                <h3 className="font-bold text-white text-sm group-hover:text-indigo-200 transition-colors">
-                  Attendance & Absent Alerts
-                </h3>
-                <p className="text-[11px] text-indigo-200/70 leading-relaxed">
-                  Take daily class roll-call and trigger instant WhatsApp absent notifications directly to parent mobiles.
-                </p>
-              </div>
-              <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] font-bold text-rose-300 group-hover:text-white">
-                <span>Roll Call & Notify</span>
-                <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-
-            {/* Card 4: Class Merit List & Report Cards */}
-            <div
-              onClick={() => onNavigate('teachers')}
-              className="bg-white/10 hover:bg-white/15 border border-white/10 hover:border-indigo-400/60 p-4 rounded-xl transition-all duration-200 cursor-pointer group flex flex-col justify-between"
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="w-8 h-8 rounded-lg bg-purple-500/30 text-purple-200 flex items-center justify-center group-hover:scale-110 transition-transform">
-                    <Printer className="w-4 h-4 text-white" />
-                  </div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
-                    Merit List
-                  </span>
-                </div>
-                <h3 className="font-bold text-white text-sm group-hover:text-indigo-200 transition-colors">
-                  Report Cards & Merit List
-                </h3>
-                <p className="text-[11px] text-indigo-200/70 leading-relaxed">
-                  Consolidated class ranking, subject score sheets, and official printable student evaluation cards.
-                </p>
-              </div>
-              <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-[11px] font-bold text-purple-300 group-hover:text-white">
-                <span>View Report Cards</span>
-                <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
 
       {/* ========================================================= */}
       {/* 3. FINANCIAL ALLOCATION, ANALYTICS & RECENT TRANSACTIONS   */}
       {/* ========================================================= */}
-      {(dashboardFocus === 'all' || dashboardFocus === 'accountant') && (
-        <>
-          {/* 4. FEE HEAD LEDGER ALLOCATION & HEALTH */}
-          <section className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
+      {/* 4. FEE HEAD LEDGER ALLOCATION & HEALTH */}
+      <section className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900 tracking-tight flex items-center gap-2">
@@ -1103,8 +871,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </table>
         </div>
       </section>
-      </>
-      )}
 
       {/* Floating Periodic Backup Overdue Toast */}
       <BackupReminderToast onNavigateToBackup={() => onNavigate('backup')} />

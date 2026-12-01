@@ -21,7 +21,8 @@ import { UserManagementView } from './views/UserManagementView';
 import { AuditLogView } from './views/AuditLogView';
 import { BackupRestoreView } from './views/BackupRestoreView';
 import { SettingsView } from './views/SettingsView';
-import { TeacherCornerView } from './views/TeacherCornerView';
+import { AttendanceView } from './views/AttendanceView';
+import { RecycleBinView } from './views/RecycleBinView';
 import { EnterpriseLicenseView } from './views/EnterpriseLicenseView';
 import { ErrorDemoModal } from './views/ErrorDemoModal';
 import { EnterpriseLicenseModal } from './components/EnterpriseLicenseModal';
@@ -44,6 +45,7 @@ export default function App() {
   const [showIDCardModal, setShowIDCardModal] = useState<boolean>(false);
   const [showErrorModal, setShowErrorModal] = useState<boolean>(false);
   const [showLicenseModal, setShowLicenseModal] = useState<boolean>(false);
+  const [isSidebarOpenMobile, setIsSidebarOpenMobile] = useState<boolean>(false);
 
   // Check URL parameters for receipt verification on load
   useEffect(() => {
@@ -210,7 +212,7 @@ export default function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-slate-100 overflow-hidden font-sans select-none">
-      {/* Top Application Bar */}
+      {/* Top Application Bar + Status Strip */}
       <TopBar
         activeView={activeView}
         onNavigate={handleNavigate}
@@ -219,15 +221,18 @@ export default function App() {
         onLogout={() => setIsLoggedIn(false)}
         onOpenLicenseModal={() => setShowLicenseModal(true)}
         onOpenVendorPortal={() => setPortalMode('enterprise_partner')}
+        onToggleSidebar={() => setIsSidebarOpenMobile((prev) => !prev)}
       />
 
-      {/* Main Desktop Viewport with Fixed Left Sidebar */}
+      {/* Main Desktop Viewport with Independently Scrollable Left Sidebar */}
       <div className="flex-1 flex overflow-hidden">
         <Sidebar
           activeView={activeView}
           onNavigate={handleNavigate}
           onOpenErrorModal={() => setShowErrorModal(true)}
           onOpenEnterprisePortal={() => setPortalMode('enterprise_partner')}
+          isOpenMobile={isSidebarOpenMobile}
+          onCloseMobile={() => setIsSidebarOpenMobile(false)}
         />
 
         {/* Dynamic View Canvas */}
@@ -308,7 +313,9 @@ export default function App() {
             />
           )}
 
-          {activeView === 'teachers' && <TeacherCornerView />}
+          {activeView === 'attendance' && <AttendanceView />}
+
+          {activeView === 'recycle-bin' && <RecycleBinView />}
 
           {activeView === 'transactions' && (
             <TransactionsListView onViewReceipt={handleViewReceipt} />
@@ -329,7 +336,12 @@ export default function App() {
 
           {activeView === 'reports' && <ReportsView />}
 
-          {activeView === 'users' && <UserManagementView />}
+          {activeView === 'users' && (
+            <UserManagementView
+              onOpenVendorPortal={() => setPortalMode('enterprise_partner')}
+              onOpenLicenseModal={() => setShowLicenseModal(true)}
+            />
+          )}
 
           {activeView === 'audit' && <AuditLogView />}
 
@@ -342,51 +354,10 @@ export default function App() {
           )}
 
           {activeView === 'enterprise' && (
-            <div className="p-8 max-w-4xl mx-auto space-y-6">
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-bold">
-                    <KeyRound className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-black text-slate-900">
-                      Separate Enterprise Vendor & Technical Support Panel
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      School software and enterprise license key provisioning are decoupled. The software distributor configures school requirements (capacity, duration, modules) and issues keys from the separate vendor panel.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="p-4 bg-purple-50 rounded-xl border border-purple-200 text-xs text-purple-900 space-y-2">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-purple-600" />
-                    <span>Independent Vendor Portal (Not Attached to School Menu)</span>
-                  </div>
-                  <p>
-                    School users do not generate their own license keys. Keys are issued by your software provider according to your school requirement. Click below to launch the standalone Enterprise Vendor & Technical Support Panel.
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setPortalMode('enterprise_partner')}
-                    className="px-5 py-2.5 bg-purple-700 hover:bg-purple-600 text-white rounded-xl text-xs font-bold shadow-md transition-all flex items-center gap-2"
-                  >
-                    <span>Launch Separate Enterprise Vendor Panel →</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowLicenseModal(true)}
-                    className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors"
-                  >
-                    <span>Enter Vendor Key on This Workstation</span>
-                  </button>
-                </div>
-              </div>
-            </div>
+            <EnterpriseLicenseView
+              onOpenVendorPortal={() => setPortalMode('enterprise_partner')}
+              onNavigate={handleNavigate}
+            />
           )}
         </main>
       </div>

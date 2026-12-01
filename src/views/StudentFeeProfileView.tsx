@@ -161,7 +161,21 @@ export const StudentFeeProfileView: React.FC<StudentFeeProfileViewProps> = ({
               </div>
               <div className="sm:col-span-2">
                 <span className="text-slate-400">Mobile (WhatsApp): </span>
-                <strong className="text-blue-900 font-mono">📞 {student.mobile}</strong>
+                <strong className="text-blue-900 font-mono">{student.mobile}</strong>
+              </div>
+              <div className="col-span-2 sm:col-span-4 pt-0.5">
+                <span className="text-slate-400">Address: </span>
+                <span className="text-slate-700 font-medium">
+                  {[
+                    student.villageTown,
+                    student.postOffice ? `P.O. ${student.postOffice}` : '',
+                    student.district,
+                    student.state,
+                    student.pinCode ? `PIN ${student.pinCode}` : ''
+                  ]
+                    .filter(Boolean)
+                    .join(', ') || student.address}
+                </span>
               </div>
             </div>
           </div>

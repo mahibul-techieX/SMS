@@ -74,6 +74,16 @@ export interface User {
   role: Role;
   active: boolean;
   lastLogin: string;
+  designation?: string;
+  department?: string;
+  email?: string;
+  phone?: string;
+  passwordHint?: string;
+  maxDiscountLimit?: number;
+  canCancelReceipts?: boolean;
+  canExportReports?: boolean;
+  isSystemProtected?: boolean;
+  createdAt?: string;
 }
 
 export type FeeCategory = 
@@ -129,6 +139,11 @@ export interface Student {
   guardianName: string;
   mobile: string;
   address: string;
+  villageTown?: string;
+  postOffice?: string;
+  district?: string;
+  state?: string;
+  pinCode?: string;
   admissionDate: string;
   academicYear: string; // "2026-27"
   status: 'Active' | 'Inactive';
@@ -136,6 +151,50 @@ export interface Student {
   photoUrl?: string;
   concessionType?: string;
   nextPaymentDueDate?: string;
+  deletedAt?: string;
+  deletedBy?: string;
+}
+
+export interface DailyAttendanceRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  classNum: number | string;
+  section: string;
+  studentId: string;
+  status: 'Present' | 'Absent' | 'Late';
+  remarks?: string;
+}
+
+export function getSchoolInitials(schoolName: string): string {
+  const words = (schoolName || 'SchoolDesk')
+    .replace(/[^a-zA-Z\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return 'SCH';
+  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
+  return words
+    .slice(0, 3)
+    .map((w) => w.charAt(0).toUpperCase())
+    .join('');
+}
+
+export function composeStudentAddress(parts: {
+  villageTown?: string;
+  postOffice?: string;
+  district?: string;
+  state?: string;
+  pinCode?: string;
+  fallback?: string;
+}): string {
+  const segments = [
+    parts.villageTown?.trim(),
+    parts.postOffice?.trim() ? `P.O. ${parts.postOffice.trim()}` : '',
+    parts.district?.trim(),
+    parts.state?.trim(),
+    parts.pinCode?.trim() ? `PIN - ${parts.pinCode.trim()}` : ''
+  ].filter(Boolean);
+  return segments.length > 0 ? segments.join(', ') : (parts.fallback || '');
 }
 
 export interface PaymentDueAlert {
@@ -313,192 +372,3 @@ export interface BackupRecord {
   status: 'Success' | 'Failed';
 }
 
-export interface StudentMarkEntry {
-  studentId: string;
-  studentName: string;
-  rollNo: number;
-  marksObtained: number | null;
-  isAbsent: boolean;
-  grade?: string;
-  remarks?: string;
-}
-
-export interface ExamResultSheet {
-  id: string;
-  academicYear: string;
-  classNum: number | string;
-  section: string;
-  examTerm: string;
-  subject: string;
-  maxMarks: number;
-  passMarks: number;
-  isPublished: boolean;
-  publishedDate?: string;
-  teacherName: string;
-  entries: StudentMarkEntry[];
-}
-
-export const EXAM_TERMS_LIST = [
-  'Half-Yearly Examination',
-  'Unit Test 1',
-  'Unit Test 2',
-  'Annual Final Examination',
-  'Class Assessment & Project'
-] as const;
-
-export interface ExamTermInfo {
-  term: string;
-  isUnitTest: boolean;
-  isMajorExam: boolean; // Half Yearly or Annual
-  standardMaxMarks: number; // 50 for Unit Test, 100 for Half Yearly & Annual
-  standardPassMarks: number; // 18 for Unit Test (~35%), 35 for Half Yearly/Annual
-  categoryName: string;
-  badgeBg: string;
-  badgeText: string;
-  badgeBorder: string;
-}
-
-export function getExamTermInfo(termName: string): ExamTermInfo {
-  const t = (termName || '').toLowerCase();
-  const isUnitTest = t.includes('unit');
-  const isAnnual = t.includes('annual') || t.includes('final');
-  const isHalfYearly = t.includes('half');
-  const isMajorExam = isHalfYearly || isAnnual;
-  const standardMaxMarks = isUnitTest ? 50 : 100;
-  const standardPassMarks = isUnitTest ? 18 : 35;
-
-  let categoryName = 'Term Examination';
-  let badgeBg = 'bg-indigo-50';
-  let badgeText = 'text-indigo-800';
-  let badgeBorder = 'border-indigo-200';
-
-  if (isUnitTest) {
-    categoryName = 'Unit Test (50 Marks Exam)';
-    badgeBg = 'bg-amber-50';
-    badgeText = 'text-amber-800';
-    badgeBorder = 'border-amber-300';
-  } else if (isAnnual) {
-    categoryName = 'Annual Final (100 Marks Exam)';
-    badgeBg = 'bg-emerald-50';
-    badgeText = 'text-emerald-800';
-    badgeBorder = 'border-emerald-300';
-  } else if (isHalfYearly) {
-    categoryName = 'Half-Yearly (100 Marks Exam)';
-    badgeBg = 'bg-blue-50';
-    badgeText = 'text-blue-800';
-    badgeBorder = 'border-blue-300';
-  }
-
-  return {
-    term: termName,
-    isUnitTest,
-    isMajorExam,
-    standardMaxMarks,
-    standardPassMarks,
-    categoryName,
-    badgeBg,
-    badgeText,
-    badgeBorder
-  };
-}
-
-export function resolveSubjectTermMarks(
-  sub: { maxMarks: number; passMarks: number },
-  termName: string
-): { maxMarks: number; passMarks: number; isUnitTest: boolean; scaleFactor: number } {
-  const info = getExamTermInfo(termName);
-  if (info.isUnitTest) {
-    // Unit Test: 50 Marks exam rule
-    if (sub.maxMarks === 100) {
-      return {
-        maxMarks: 50,
-        passMarks: Math.round(sub.passMarks * 0.5) || 18,
-        isUnitTest: true,
-        scaleFactor: 0.5
-      };
-    }
-    // Proportional scaling if base is e.g. 50 or 80
-    const scaledMax = Math.round(sub.maxMarks * 0.5);
-    const scaledPass = Math.round(sub.passMarks * 0.5);
-    return {
-      maxMarks: scaledMax > 0 ? scaledMax : 50,
-      passMarks: scaledPass > 0 ? scaledPass : 18,
-      isUnitTest: true,
-      scaleFactor: 0.5
-    };
-  } else {
-    // Half Yearly, Annual, and Major Exams: 100 Marks rule
-    return {
-      maxMarks: sub.maxMarks,
-      passMarks: sub.passMarks,
-      isUnitTest: false,
-      scaleFactor: 1.0
-    };
-  }
-}
-
-export interface HomeworkAssignment {
-  id: string;
-  title: string;
-  classNum: number | string;
-  section: string;
-  subject: string;
-  assignedDate: string;
-  dueDate: string;
-  description: string;
-  attachmentNote?: string;
-  teacherName: string;
-  status: 'Published' | 'Draft';
-}
-
-export interface DailyAttendanceRecord {
-  id: string;
-  date: string; // YYYY-MM-DD
-  classNum: number | string;
-  section: string;
-  studentId: string;
-  status: 'Present' | 'Absent' | 'Late';
-  absentReason?: string;
-  parentNotified: boolean;
-  notifiedAt?: string;
-}
-
-export interface ClassSubject {
-  id: string;
-  classNum: number | string;
-  name: string;
-  code: string;
-  maxMarks: number;
-  passMarks: number;
-  isOptional?: boolean;
-}
-
-export interface ClassTeacherProfile {
-  id: string;
-  name: string;
-  classNum: number | string;
-  section: string;
-  employeeCode: string;
-  designation: string;
-  qualification: string;
-  specialization: string;
-  mobile: string;
-  email: string;
-  roomNumber?: string;
-  signatureUrl?: string;
-  bio?: string;
-}
-
-export interface ConsolidatedStudentMarks {
-  studentId: string;
-  studentName: string;
-  rollNo: number;
-  admissionNo: string;
-  subjectMarks: Record<string, number | null>; // subjectName -> marks (null if absent)
-  totalMarks: number;
-  maxTotal: number;
-  percentage: number;
-  grade: string;
-  rank?: number;
-  remarks?: string;
-}

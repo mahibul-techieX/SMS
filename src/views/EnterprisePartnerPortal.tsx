@@ -33,7 +33,11 @@ import {
   Lock,
   Layers,
   FileCheck,
-  BarChart3
+  BarChart3,
+  Edit3,
+  Trash2,
+  Sliders,
+  X
 } from 'lucide-react';
 import { db } from '../services/db';
 import { IssuedSchoolLicense, SupportTicket, LicenseTier, LicenseFeatures } from '../types';
@@ -113,6 +117,26 @@ export const EnterprisePartnerPortal: React.FC<EnterprisePartnerPortalProps> = (
   // Printable Certificate Modal
   const [certificateForLicense, setCertificateForLicense] = useState<IssuedSchoolLicense | null>(null);
 
+  // Edit Client School License Modal
+  const [editingIssuedLicense, setEditingIssuedLicense] = useState<IssuedSchoolLicense | null>(null);
+  const [editSchoolName, setEditSchoolName] = useState('');
+  const [editSchoolCode, setEditSchoolCode] = useState('');
+  const [editTier, setEditTier] = useState<LicenseTier>('standard');
+  const [editMaxStudents, setEditMaxStudents] = useState<number>(1000);
+  const [editValidUntil, setEditValidUntil] = useState('');
+  const [editContactPerson, setEditContactPerson] = useState('');
+  const [editContactPhone, setEditContactPhone] = useState('');
+  const [editFeatures, setEditFeatures] = useState<LicenseFeatures>({
+    feeCollection: true,
+    barcodeIdCards: true,
+    whatsappAlerts: true,
+    financialReports: true,
+    cloudBackup: true,
+    auditLogs: true,
+    multiUserAccess: true,
+    unlimitedStudents: false
+  });
+
   const showNotification = (type: 'success' | 'error', message: string) => {
     setFeedbackNotice({ type, message });
     setTimeout(() => {
@@ -187,7 +211,8 @@ export const EnterprisePartnerPortal: React.FC<EnterprisePartnerPortalProps> = (
   const handleApplyToActiveSchool = (key: string) => {
     const success = db.applyIssuedLicenseToCurrentSchool(key);
     if (success) {
-      showNotification('success', `License ${key} has been synchronized and applied directly to Pragjyotish Academy school software!`);
+      setConnectedLicense(db.getLicense());
+      showNotification('success', `License ${key} has been synchronized and applied directly to the connected school workstation!`);
     } else {
       showNotification('error', 'Failed to synchronize license.');
     }
@@ -197,8 +222,94 @@ export const EnterprisePartnerPortal: React.FC<EnterprisePartnerPortalProps> = (
     const updated = db.extendIssuedLicense(key, days);
     if (updated) {
       setIssuedLicenses(db.getIssuedLicenses());
+      setConnectedLicense(db.getLicense());
       showNotification('success', `Extended license validity for ${updated.schoolName} by ${days} days (New expiry: ${updated.validUntil})!`);
     }
+  };
+
+  const handleOpenEditIssued = (lic: IssuedSchoolLicense) => {
+    setEditingIssuedLicense(lic);
+    setEditSchoolName(lic.schoolName);
+    setEditSchoolCode(lic.schoolCode || '');
+    setEditTier(lic.tier);
+    setEditMaxStudents(lic.maxStudents);
+    setEditValidUntil(lic.validUntil);
+    setEditContactPerson(lic.contactPerson);
+    setEditContactPhone(lic.contactPhone);
+    setEditFeatures({ ...lic.features });
+  };
+
+  const handleSaveEditedIssued = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingIssuedLicense) return;
+    const updated = db.updateIssuedLicense(editingIssuedLicense.id, {
+      schoolName: editSchoolName.trim(),
+      schoolCode: editSchoolCode.trim() || undefined,
+      tier: editTier,
+      status: editTier === 'trial' ? 'trial' : 'active',
+      maxStudents: Number(editMaxStudents) || 500,
+      validUntil: editValidUntil,
+      contactPerson: editContactPerson.trim(),
+      contactPhone: editContactPhone.trim(),
+      features: { ...editFeatures }
+    });
+    if (updated) {
+      setIssuedLicenses(db.getIssuedLicenses());
+      setConnectedLicense(db.getLicense());
+      setEditingIssuedLicense(null);
+      showNotification('success', `Updated client school license for ${updated.schoolName}.`);
+    }
+  };
+
+  const handleRevokeIssued = (lic: IssuedSchoolLicense) => {
+    const revoked = db.revokeIssuedLicense(lic.id);
+    if (revoked) {
+      setIssuedLicenses(db.getIssuedLicenses());
+      setConnectedLicense(db.getLicense());
+      showNotification('success', `Suspended/revoked license ${lic.licenseKey} for ${lic.schoolName}.`);
+    }
+  };
+
+  const handleDeleteIssued = (lic: IssuedSchoolLicense) => {
+    if (db.deleteIssuedLicense(lic.id)) {
+      setIssuedLicenses(db.getIssuedLicenses());
+      showNotification('success', `Removed client license record for ${lic.schoolName}.`);
+    }
+  };
+
+  const handleDirectWorkstationPlanUpgrade = (tier: LicenseTier, maxStudents: number, days: number) => {
+    const expiry = new Date();
+    expiry.setDate(expiry.getDate() + days);
+    const validUntil = days > 3000 ? '2099-12-31' : expiry.toISOString().split('T')[0];
+    const updated = db.updateLicense({
+      tier,
+      isTrial: tier === 'trial',
+      maxStudents,
+      validUntil,
+      features: {
+        ...connectedLicense.features,
+        multiUserAccess: tier !== 'trial',
+        unlimitedStudents: maxStudents >= 5000
+      }
+    });
+    setConnectedLicense(updated);
+    showNotification(
+      'success',
+      `Upgraded connected school workstation to ${tier.toUpperCase()} Plan (${maxStudents.toLocaleString()} students, valid until ${validUntil}).`
+    );
+  };
+
+  const handleDirectToggleWorkstationModule = (featureKey: keyof LicenseFeatures) => {
+    const nextFeatures: LicenseFeatures = {
+      ...connectedLicense.features,
+      [featureKey]: !connectedLicense.features[featureKey]
+    };
+    const updated = db.updateLicense({ features: nextFeatures });
+    setConnectedLicense(updated);
+    showNotification(
+      'success',
+      `${nextFeatures[featureKey] ? 'Enabled' : 'Disabled'} "${featureKey}" on connected school workstation.`
+    );
   };
 
   const handleCopy = (text: string) => {
@@ -255,6 +366,25 @@ Support Helpline: +91 361 245 8899 | SRA Enterprise Technologies`;
     db.updateSupportTicketStatus(id, 'Resolved');
     setSupportTickets(db.getSupportTickets());
     showNotification('success', 'Support ticket marked as Resolved.');
+  };
+
+  const handleUpdateTicketStatus = (id: string, status: SupportTicket['status']) => {
+    db.updateSupportTicketStatus(id, status);
+    setSupportTickets(db.getSupportTickets());
+    showNotification('success', `Ticket status updated to ${status}.`);
+  };
+
+  const handleAssignTicketEngineer = (id: string, assignedEngineer: string) => {
+    db.updateSupportTicket(id, { assignedEngineer });
+    setSupportTickets(db.getSupportTickets());
+    showNotification('success', `Assigned support engineer: ${assignedEngineer}.`);
+  };
+
+  const handleDeleteTicket = (id: string) => {
+    if (db.deleteSupportTicket(id)) {
+      setSupportTickets(db.getSupportTickets());
+      showNotification('success', 'Support ticket deleted from queue.');
+    }
   };
 
   // Run diagnostics
@@ -487,16 +617,105 @@ Support Helpline: +91 361 245 8899 | SRA Enterprise Technologies`;
                 <div>
                   <h2 className="text-base font-black text-white flex items-center gap-2">
                     <KeyRound className="w-5 h-5 text-purple-400" />
-                    <span>School License Key Provisioning Engine</span>
+                    <span>School License Key Provisioning & Plan Upgrade Engine</span>
                   </h2>
                   <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-                    Configure institutional parameters, select authorized capacity, toggle required feature modules, and generate cryptographically bound license serials for schools.
+                    Upgrade the connected school workstation’s active software plan & functional modules in real time, or generate custom serial keys for client schools.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 text-xs">
                   <span className="px-3 py-1.5 bg-purple-950 text-purple-300 border border-purple-800 rounded-lg font-mono font-bold">
-                    Algorithm: SHA-256 Offline RSA
+                    Connected Plan: {connectedLicense.tier.toUpperCase()} ({connectedLicense.maxStudents.toLocaleString()} Cap)
                   </span>
+                </div>
+              </div>
+
+              {/* Direct Connected School Workstation Plan & Function Upgrade Control Bar */}
+              <div className="bg-slate-900 p-5 rounded-2xl border border-slate-800 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                  <div>
+                    <div className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">
+                      Live Connected Workstation Control · {connectedLicense.organizationName}
+                    </div>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      One-click plan upgrades and functional module switches applied immediately to the active school workstation
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleDirectWorkstationPlanUpgrade('trial', 500, 30)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                        connectedLicense.tier === 'trial'
+                          ? 'bg-amber-500 text-slate-950 border-amber-400'
+                          : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'
+                      }`}
+                    >
+                      Trial Plan (500 Cap)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDirectWorkstationPlanUpgrade('standard', 2000, 365)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                        connectedLicense.tier === 'standard'
+                          ? 'bg-blue-600 text-white border-blue-500'
+                          : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'
+                      }`}
+                    >
+                      Standard Plan (2,000 Cap)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDirectWorkstationPlanUpgrade('enterprise', 10000, 36500)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                        connectedLicense.tier === 'enterprise'
+                          ? 'bg-emerald-600 text-white border-emerald-500'
+                          : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'
+                      }`}
+                    >
+                      Enterprise Perpetual (10,000 Cap)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Live Workstation Functional Module Switches */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                  {(
+                    [
+                      { key: 'feeCollection', label: 'Fee Collection Desk' },
+                      { key: 'barcodeIdCards', label: 'Barcode & QR ID Cards' },
+                      { key: 'whatsappAlerts', label: 'WhatsApp Due Alerts' },
+                      { key: 'financialReports', label: 'Financial Analytics' },
+                      { key: 'cloudBackup', label: 'Snapshot Backups' },
+                      { key: 'auditLogs', label: 'Financial Audit Trail' },
+                      { key: 'multiUserAccess', label: 'Multi-Staff RBAC' },
+                      { key: 'unlimitedStudents', label: '10,000+ Student Quota' }
+                    ] as { key: keyof LicenseFeatures; label: string }[]
+                  ).map((feat) => {
+                    const isOn = connectedLicense.features[feat.key];
+                    return (
+                      <button
+                        key={feat.key}
+                        type="button"
+                        onClick={() => handleDirectToggleWorkstationModule(feat.key)}
+                        className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition-colors ${
+                          isOn
+                            ? 'bg-slate-950 border-emerald-800/80 text-white'
+                            : 'bg-slate-950/50 border-slate-800 text-slate-500'
+                        }`}
+                      >
+                        <span className="font-semibold truncate pr-2">{feat.label}</span>
+                        <span
+                          className={`text-[10px] font-mono font-bold shrink-0 ${
+                            isOn ? 'text-emerald-400' : 'text-slate-500'
+                          }`}
+                        >
+                          {isOn ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -966,33 +1185,65 @@ Support Helpline: +91 361 245 8899 | SRA Enterprise Technologies`;
                               </button>
                             </td>
 
-                            <td className="py-3 px-4 text-right space-x-1">
-                              <button
-                                type="button"
-                                onClick={() => handleExtendIssued(lic.licenseKey, 30)}
-                                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[11px] font-semibold transition-colors"
-                                title="Extend validity by 30 days"
-                              >
-                                +30d
-                              </button>
+                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleExtendIssued(lic.licenseKey, 30)}
+                                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[11px] font-semibold transition-colors"
+                                  title="Extend validity by 30 days"
+                                >
+                                  +30d
+                                </button>
 
-                              <button
-                                type="button"
-                                onClick={() => handleApplyToActiveSchool(lic.licenseKey)}
-                                className="px-2 py-1 bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-800 rounded text-[11px] font-semibold transition-colors"
-                                title="Apply directly to active school station"
-                              >
-                                Sync School
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditIssued(lic)}
+                                  className="px-2 py-1 bg-slate-800 hover:bg-blue-900/60 text-blue-300 border border-slate-700 rounded text-[11px] font-semibold transition-colors inline-flex items-center gap-1"
+                                  title="Edit client school tier, student capacity & modules"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  <span>Edit</span>
+                                </button>
 
-                              <button
-                                type="button"
-                                onClick={() => setCertificateForLicense(lic)}
-                                className="px-2 py-1 bg-purple-950 hover:bg-purple-900 text-purple-300 border border-purple-800 rounded text-[11px] font-semibold transition-colors"
-                                title="View License Certificate"
-                              >
-                                Certificate
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleApplyToActiveSchool(lic.licenseKey)}
+                                  className="px-2 py-1 bg-emerald-950 hover:bg-emerald-900 text-emerald-300 border border-emerald-800 rounded text-[11px] font-semibold transition-colors"
+                                  title="Apply directly to active school station"
+                                >
+                                  Sync School
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setCertificateForLicense(lic)}
+                                  className="px-2 py-1 bg-purple-950 hover:bg-purple-900 text-purple-300 border border-purple-800 rounded text-[11px] font-semibold transition-colors"
+                                  title="View License Certificate"
+                                >
+                                  Certificate
+                                </button>
+
+                                {!isExpired && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRevokeIssued(lic)}
+                                    className="px-2 py-1 bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-800 rounded text-[11px] font-semibold transition-colors"
+                                    title="Suspend / Revoke License"
+                                  >
+                                    Revoke
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteIssued(lic)}
+                                  className="p-1 bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-800/70 rounded text-[11px] transition-colors"
+                                  title="Delete License Record"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1085,21 +1336,55 @@ Support Helpline: +91 361 245 8899 | SRA Enterprise Technologies`;
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/60 text-[11px] text-slate-400">
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-3">
                         <span>Category: <strong className="text-slate-300">{tck.category}</strong></span>
                         <span>Contact: <strong className="text-slate-300">{tck.contactPerson} ({tck.phone})</strong></span>
-                        <span>Assigned: <strong className="text-purple-300">{tck.assignedEngineer}</strong></span>
+                        <span className="flex items-center gap-1">
+                          <span>Engineer:</span>
+                          <select
+                            value={tck.assignedEngineer}
+                            onChange={(e) => handleAssignTicketEngineer(tck.id, e.target.value)}
+                            className="bg-slate-950 border border-slate-700 text-purple-300 font-semibold rounded px-1.5 py-0.5 text-[11px]"
+                          >
+                            <option value="Rajesh Bordoloi (Lead Support)">Rajesh Bordoloi (Lead Support)</option>
+                            <option value="Priyanka Kalita (License Ops)">Priyanka Kalita (License Ops)</option>
+                            <option value="Dipankar Baruah (DB Recovery)">Dipankar Baruah (DB Recovery)</option>
+                            <option value="Hardware & Printer Team">Hardware & Printer Team</option>
+                          </select>
+                        </span>
                       </div>
 
-                      {tck.status !== 'Resolved' && (
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={tck.status}
+                          onChange={(e) => handleUpdateTicketStatus(tck.id, e.target.value as SupportTicket['status'])}
+                          className="bg-slate-950 border border-slate-700 text-slate-200 font-semibold rounded px-2 py-1 text-[11px]"
+                        >
+                          <option value="Open">Open</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Resolved">Resolved</option>
+                          <option value="Closed">Closed</option>
+                        </select>
+
+                        {tck.status !== 'Resolved' && (
+                          <button
+                            type="button"
+                            onClick={() => handleResolveTicket(tck.id)}
+                            className="px-2.5 py-1 bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-300 border border-emerald-600/50 rounded-lg text-xs font-bold transition-colors"
+                          >
+                            Resolve
+                          </button>
+                        )}
+
                         <button
                           type="button"
-                          onClick={() => handleResolveTicket(tck.id)}
-                          className="px-3 py-1 bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-300 border border-emerald-600/50 rounded-lg text-xs font-bold transition-colors"
+                          onClick={() => handleDeleteTicket(tck.id)}
+                          className="p-1.5 bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-800/70 rounded-lg transition-colors"
+                          title="Delete Support Ticket"
                         >
-                          Mark as Resolved
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      )}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -1382,6 +1667,154 @@ Support Helpline: +91 361 245 8899 | SRA Enterprise Technologies`;
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* EDIT CLIENT SCHOOL LICENSE MODAL */}
+      {editingIssuedLicense && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSaveEditedIssued}
+            className="bg-slate-900 border border-slate-700 rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-2xl text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  Edit Client School License ({editingIssuedLicense.licenseKey})
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Modify subscription plan tier, student capacity, validity date, and enabled functional modules
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingIssuedLicense(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">School Name *</label>
+                <input
+                  type="text"
+                  value={editSchoolName}
+                  onChange={(e) => setEditSchoolName(e.target.value)}
+                  required
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">School Code</label>
+                <input
+                  type="text"
+                  value={editSchoolCode}
+                  onChange={(e) => setEditSchoolCode(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">Subscription Tier</label>
+                <select
+                  value={editTier}
+                  onChange={(e) => setEditTier(e.target.value as LicenseTier)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white font-bold"
+                >
+                  <option value="trial">Trial Edition</option>
+                  <option value="standard">Standard Academic</option>
+                  <option value="enterprise">Enterprise Commercial</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">Max Student Capacity</label>
+                <input
+                  type="number"
+                  min={50}
+                  max={50000}
+                  value={editMaxStudents}
+                  onChange={(e) => setEditMaxStudents(Number(e.target.value))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">Valid Until *</label>
+                <input
+                  type="date"
+                  value={editValidUntil}
+                  onChange={(e) => setEditValidUntil(e.target.value)}
+                  required
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-300 font-bold mb-1">Contact Phone</label>
+                <input
+                  type="text"
+                  value={editContactPhone}
+                  onChange={(e) => setEditContactPhone(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-bold mb-2">
+                Enabled Functional Modules
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(
+                  [
+                    { key: 'feeCollection', label: 'Fee Collection' },
+                    { key: 'barcodeIdCards', label: 'Barcode ID Cards' },
+                    { key: 'whatsappAlerts', label: 'WhatsApp Alerts' },
+                    { key: 'financialReports', label: 'Financial Reports' },
+                    { key: 'cloudBackup', label: 'Cloud/JSON Backup' },
+                    { key: 'auditLogs', label: 'Audit Trail' },
+                    { key: 'multiUserAccess', label: 'Multi-User RBAC' },
+                    { key: 'unlimitedStudents', label: 'Unlimited Cap' }
+                  ] as { key: keyof LicenseFeatures; label: string }[]
+                ).map((m) => (
+                  <label
+                    key={m.key}
+                    className="flex items-center gap-1.5 p-2 rounded-lg bg-slate-950 border border-slate-800 cursor-pointer text-[11px]"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={editFeatures[m.key]}
+                      onChange={(e) =>
+                        setEditFeatures({ ...editFeatures, [m.key]: e.target.checked })
+                      }
+                      className="rounded border-slate-700 text-purple-600"
+                    />
+                    <span className="text-slate-200">{m.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={() => setEditingIssuedLicense(null)}
+                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg font-bold"
+              >
+                Save License Changes
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

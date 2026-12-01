@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -12,9 +12,10 @@ import {
   Save,
   Settings,
   History,
-  FileQuestion,
-  KeyRound,
-  GraduationCap
+  Trash2,
+  CalendarCheck,
+  Database,
+  X
 } from 'lucide-react';
 import { db } from '../services/db';
 
@@ -23,70 +24,72 @@ interface SidebarProps {
   onNavigate: (view: string) => void;
   onOpenErrorModal: () => void;
   onOpenEnterprisePortal?: () => void;
+  isOpenMobile: boolean;
+  onCloseMobile: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
   activeView,
   onNavigate,
-  onOpenErrorModal,
-  onOpenEnterprisePortal
+  isOpenMobile,
+  onCloseMobile
 }) => {
+  const [, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    const onUserChanged = () => setRefreshTick((t) => t + 1);
+    window.addEventListener('schooldesk:user-changed', onUserChanged);
+    return () => window.removeEventListener('schooldesk:user-changed', onUserChanged);
+  }, []);
+
   const activeUser = db.getActiveUser();
-  const license = db.getLicense();
   const isAdmin = activeUser.role === 'Administrator' || activeUser.role === 'Enterprise Admin';
   const isAccountant = activeUser.role === 'Accountant' || isAdmin;
+  const recycleCount = db.getRecycleBinStudents().length;
+  const totalStudents = db.getAllStudents().length;
+  const totalTransactions = db.getAllTransactions().length;
 
   const navItems = [
     {
       id: 'dashboard',
       label: 'Dashboard',
       icon: LayoutDashboard,
-      shortcut: 'F1',
       allowed: true
     },
     {
       id: 'scan',
       label: 'Scan Student',
       icon: QrCode,
-      shortcut: 'F2',
-      badge: 'Fast Flow',
-      allowed: true,
-      highlight: true
+      allowed: true
     },
     {
       id: 'collect',
       label: 'Fee Collection',
       icon: CreditCard,
-      shortcut: 'F3',
       allowed: isAccountant
     },
     {
       id: 'students',
       label: 'Students',
       icon: Users,
-      shortcut: 'F5',
       allowed: true
     },
     {
-      id: 'teachers',
-      label: "Results Corner",
-      icon: GraduationCap,
-      badge: 'Academic',
-      highlight: true,
+      id: 'attendance',
+      label: 'Attendance',
+      icon: CalendarCheck,
       allowed: true
     },
     {
       id: 'dues',
       label: 'Due Management',
       icon: AlertTriangle,
-      shortcut: 'F8',
       allowed: true
     },
     {
       id: 'transactions',
       label: 'Transactions',
       icon: Receipt,
-      shortcut: 'F7',
       allowed: true
     },
     {
@@ -99,7 +102,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'reports',
       label: 'Reports',
       icon: BarChart3,
-      shortcut: 'F6',
       allowed: true
     },
     {
@@ -115,6 +117,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       allowed: isAdmin
     },
     {
+      id: 'recycle-bin',
+      label: 'Recycle Bin',
+      icon: Trash2,
+      count: recycleCount > 0 ? recycleCount : undefined,
+      allowed: isAdmin
+    },
+    {
       id: 'backup',
       label: 'Backup & Restore',
       icon: Save,
@@ -125,18 +134,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Settings',
       icon: Settings,
       allowed: isAdmin
+    },
+    {
+      id: 'enterprise',
+      label: 'Enterprise Admin',
+      icon: Shield,
+      allowed: activeUser.role === 'Enterprise Admin'
     }
   ];
 
-  return (
-    <aside className="w-56 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0 select-none">
-      <div className="py-2.5 px-2">
-        <div className="px-3 pb-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center justify-between">
-          <span>Navigation</span>
-          <span className="text-slate-500 font-mono">F1 - F9</span>
+  const handleSelect = (id: string) => {
+    onNavigate(id);
+    onCloseMobile();
+  };
+
+  const sidebarContent = (
+    <aside className="w-56 h-full bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 select-none overflow-y-auto no-print">
+      <div className="p-3">
+        <div className="px-3 pb-2.5 pt-1 flex items-center justify-between">
+          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+            SCHOOL WORKSPACE
+          </span>
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close navigation menu"
+            className="lg:hidden p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        <nav className="space-y-0.5">
+        <nav className="space-y-1">
           {navItems
             .filter((item) => item.allowed)
             .map((item) => {
@@ -144,90 +173,69 @@ export const Sidebar: React.FC<SidebarProps> = ({
               const isActive = activeView === item.id;
               return (
                 <button
+                  type="button"
                   key={item.id}
-                  onClick={() => onNavigate(item.id)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                  onClick={() => handleSelect(item.id)}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold border transition-colors ${
                     isActive
-                      ? 'bg-blue-600 text-white shadow-sm font-semibold'
-                      : item.highlight
-                      ? 'bg-blue-950/60 text-blue-300 hover:bg-blue-900/60 hover:text-white border border-blue-800/40'
-                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                      ? 'bg-blue-50 text-blue-800 border-blue-200'
+                      : 'bg-white text-slate-600 border-transparent hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 truncate">
+                  <span className="flex items-center gap-2.5 truncate">
                     <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive
-                          ? 'text-white'
-                          : item.highlight
-                          ? 'text-blue-400'
-                          : 'text-slate-400'
+                      className={`w-[17px] h-[17px] shrink-0 ${
+                        isActive ? 'text-blue-700' : 'text-slate-400'
                       }`}
                     />
                     <span className="truncate">{item.label}</span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {item.badge && !isActive && (
-                      <span className="text-[9px] bg-blue-500/20 text-blue-300 border border-blue-400/30 px-1 py-0.2 rounded font-semibold">
-                        {item.badge}
-                      </span>
-                    )}
-                    {item.shortcut && (
-                      <kbd
-                        className={`text-[9px] font-mono px-1 py-0.2 rounded ${
-                          isActive
-                            ? 'bg-blue-700 text-blue-100'
-                            : 'bg-slate-800 text-slate-400 border border-slate-700'
-                        }`}
-                      >
-                        {item.shortcut}
-                      </kbd>
-                    )}
-                  </div>
+                  </span>
+                  {item.count !== undefined && (
+                    <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                      {item.count}
+                    </span>
+                  )}
                 </button>
               );
             })}
         </nav>
       </div>
 
-      {/* Footer Area with Edge/Error Test trigger & Offline Status */}
-      <div className="p-3 border-t border-slate-800 space-y-2">
-        <button
-          onClick={onOpenErrorModal}
-          className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-slate-200 text-[11px] font-medium transition-colors border border-slate-700/60"
-          title="Simulate error states: Student Not Found, Duplicate ID, Printer Offline, DB Disruption"
-        >
-          <FileQuestion className="w-3.5 h-3.5 text-amber-400" />
-          <span>Error & Edge States</span>
-        </button>
-
-        {onOpenEnterprisePortal && (
-          <button
-            onClick={onOpenEnterprisePortal}
-            className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg bg-purple-950/60 hover:bg-purple-900/80 text-purple-300 hover:text-white text-[11px] font-bold transition-colors border border-purple-800/80 group shadow-2xs"
-            title="Launch separate Enterprise Vendor Panel to provide license keys according to requirement & handle technical support"
-          >
-            <span className="flex items-center gap-1.5 truncate">
-              <KeyRound className="w-3.5 h-3.5 text-purple-400 group-hover:rotate-45 transition-transform shrink-0" />
-              <span className="truncate">Enterprise Panel</span>
+      {/* Footer: Small Database Information Card */}
+      <div className="p-3 border-t border-slate-200">
+        <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs space-y-1.5">
+          <div className="flex items-center justify-between text-slate-800 font-semibold">
+            <span className="flex items-center gap-1.5">
+              <Database className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Local Database</span>
             </span>
-            <span className="text-[9px] bg-purple-800 text-purple-200 px-1.5 py-0.5 rounded font-mono shrink-0">
-              Separate
-            </span>
-          </button>
-        )}
-
-        <div className="px-2 py-1.5 rounded bg-slate-950/70 border border-slate-800 text-[10px] text-slate-400 leading-tight">
-          <div className="flex items-center justify-between text-slate-300 font-medium">
-            <span>Offline Ledger</span>
-            <span className="text-emerald-400 font-mono">100% OK</span>
+            <span className="text-[11px] font-semibold text-emerald-700">Ready</span>
           </div>
-          <div className="text-[9px] text-slate-500 mt-0.5">
-            Local SQLite Sync · No Cloud Lag
+          <div className="text-[11px] text-slate-500 flex items-center justify-between font-mono tabular-nums">
+            <span>{totalStudents} students</span>
+            <span>·</span>
+            <span>{totalTransactions} receipts</span>
           </div>
         </div>
       </div>
     </aside>
+  );
+
+  return (
+    <>
+      {/* Desktop persistent sidebar (from 1024px / lg) */}
+      <div className="hidden lg:flex h-full shrink-0">{sidebarContent}</div>
+
+      {/* Mobile / Tablet slide-over drawer (< 1024px) */}
+      {isOpenMobile && (
+        <div className="fixed inset-0 z-40 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]"
+            onClick={onCloseMobile}
+          />
+          <div className="relative z-50 h-full shadow-xl">{sidebarContent}</div>
+        </div>
+      )}
+    </>
   );
 };

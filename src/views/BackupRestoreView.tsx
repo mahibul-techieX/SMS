@@ -8,7 +8,8 @@ import {
   AlertTriangle,
   Clock,
   ShieldCheck,
-  FolderOpen
+  FolderOpen,
+  CloudOff
 } from 'lucide-react';
 import { db } from '../services/db';
 import { BackupRecord } from '../types';
@@ -187,12 +188,12 @@ export const BackupRestoreView: React.FC = () => {
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-1">
           <div className="flex items-center justify-between text-slate-800 font-bold text-xs">
-            <span>Recovery Verification</span>
-            <ShieldCheck className="w-4 h-4 text-purple-600" />
+            <span>Google Drive Sync</span>
+            <CloudOff className="w-4 h-4 text-amber-600" />
           </div>
-          <div className="text-base font-extrabold text-slate-900 mt-1">Integrity Verified ✓</div>
+          <div className="text-base font-bold text-amber-700 mt-1">Pending Setup</div>
           <p className="text-[11px] text-slate-500">
-            Ledger checksums and double-entry debits match credits.
+            Online cloud backup and Google Drive synchronisation are not yet connected. Use local snapshot exports above.
           </p>
         </div>
       </div>

@@ -1,17 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Search,
-  HardDrive,
-  Clock,
   LogOut,
   ChevronDown,
-  ShieldCheck,
-  ShieldAlert,
-  Award
+  Plus,
+  Menu,
+  Database,
+  AlertTriangle,
+  CheckCircle2,
+  HardDrive,
+  XCircle,
+  CloudOff
 } from 'lucide-react';
 import { db } from '../services/db';
-import { User, Student, EnterpriseLicense } from '../types';
+import { User, Student } from '../types';
 import { SchoolCrest } from './SchoolGraphics';
+import { useBackupReminder } from '../services/backupReminderService';
 
 interface TopBarProps {
   activeView: string;
@@ -21,51 +25,53 @@ interface TopBarProps {
   onLogout: () => void;
   onOpenLicenseModal?: () => void;
   onOpenVendorPortal?: () => void;
+  onToggleSidebar: () => void;
+  dbError?: string | null;
+  onClearDbError?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
-  activeView,
   onNavigate,
   onOpenAddStudent,
-  onOpenDueReport,
   onLogout,
   onOpenLicenseModal,
-  onOpenVendorPortal
+  onToggleSidebar,
+  dbError,
+  onClearDbError
 }) => {
-  const [settings, setSettings] = useState(db.getSettings());
+  const [settings] = useState(db.getSettings());
   const [activeUser, setActiveUser] = useState<User>(db.getActiveUser());
   const [users, setUsers] = useState<User[]>(db.getUsers());
-  const [license, setLicense] = useState<EnterpriseLicense>(db.getLicense());
-  const [currentTime, setCurrentTime] = useState<string>('');
-  const [currentDate, setCurrentDate] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [searchResults, setSearchResults] = useState<Student[]>([]);
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState<boolean>(false);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  const { isOverdue, formattedDate } = useBackupReminder();
+  const isAdmin = activeUser.role === 'Administrator' || activeUser.role === 'Enterprise Admin';
 
   useEffect(() => {
-    const updateTime = () => {
-      const now = new Date();
-      setCurrentTime(
-        now.toLocaleTimeString('en-IN', {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: true
-        })
-      );
-      setCurrentDate(
-        now.toLocaleDateString('en-IN', {
-          weekday: 'short',
-          day: '2-digit',
-          month: 'short',
-          year: 'numeric'
-        })
-      );
+    const syncUsers = () => {
+      setUsers(db.getUsers());
+      setActiveUser(db.getActiveUser());
     };
-    updateTime();
-    const interval = setInterval(updateTime, 1000);
-    return () => clearInterval(interval);
+    window.addEventListener('schooldesk:user-changed', syncUsers);
+    return () => window.removeEventListener('schooldesk:user-changed', syncUsers);
+  }, []);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setIsSearchOpen(false);
+      }
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setIsUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
   const handleSearchChange = (query: string) => {
@@ -96,235 +102,298 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   const handleSwitchUser = (user: User) => {
+    if (!user.active) return;
     db.setActiveUser(user);
-    setActiveUser(user);
+    setActiveUser(db.getActiveUser());
+    setUsers(db.getUsers());
     setIsUserMenuOpen(false);
   };
 
   return (
-    <header className="bg-slate-900 text-white border-b border-slate-800 select-none z-30 shrink-0">
-      {/* Top Application Bar - Increased height and generous layout */}
-      <div className="h-20 px-6 flex items-center justify-between gap-6">
-        {/* Brand Zone */}
-        <div className="flex items-center gap-3.5 shrink-0 cursor-pointer" onClick={() => onNavigate('dashboard')}>
-          <div className="w-12 h-12 rounded-xl bg-slate-800/90 border border-slate-700/80 flex items-center justify-center p-1 shadow-inner">
-            <SchoolCrest size={40} customUrl={settings.logoUrl} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-lg font-black tracking-tight text-white leading-none">
+    <header className="shrink-0 z-30 select-none no-print">
+      {/* Main Dark Navy Header (slate-900, 16px vertical padding, 16-24px horizontal, ~76-80px height) */}
+      <div className="bg-slate-900 text-white py-4 px-4 lg:px-6 min-h-[76px] flex items-center justify-between gap-4 border-b border-slate-800">
+        {/* Left: Mobile Hamburger + School Branding */}
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            aria-label="Toggle sidebar navigation"
+            className="lg:hidden p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('dashboard')}
+            className="flex items-center gap-3 min-w-0 text-left rounded-lg hover:opacity-95 transition-opacity"
+          >
+            <div className="w-9 h-9 rounded-full bg-white/10 border border-slate-700 overflow-hidden flex items-center justify-center shrink-0 p-0.5">
+              {settings.logoUrl ? (
+                <img
+                  src={settings.logoUrl}
+                  alt={settings.schoolName}
+                  className="w-full h-full object-contain rounded-full"
+                />
+              ) : (
+                <SchoolCrest size={32} />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="text-base font-bold text-white leading-tight truncate max-w-[180px] sm:max-w-[260px] lg:max-w-[320px]">
                 {settings.schoolName}
-              </span>
-              <span className="text-[10px] bg-blue-950 text-blue-300 font-mono font-bold px-2 py-0.5 rounded border border-blue-800">
-                AY {settings.academicYear}
-              </span>
+              </div>
+              <div className="text-xs text-slate-400 leading-tight mt-0.5 truncate">
+                SchoolDesk · {settings.academicYear}
+              </div>
             </div>
-            <div className="text-xs text-slate-400 font-assamese flex items-center gap-2 mt-1">
-              <span>{settings.schoolNameAssamese}</span>
-              <span className="text-slate-600">·</span>
-              <span className="text-slate-400 font-sans font-medium text-[11px]">
-                {settings.affiliationNo || 'Affiliation No: SEBA/CBSE-AS-14028'}
-              </span>
-            </div>
-          </div>
+          </button>
         </div>
 
-        {/* Global Search Bar (F4) */}
-        <div className="relative max-w-lg w-full hidden md:block">
+        {/* Center: Search Field (visible from 768px / md) */}
+        <div ref={searchRef} className="relative hidden md:block flex-1 max-w-md mx-2">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              placeholder="Search Student ID, Name, Roll No, Phone (Press F4)..."
+              placeholder="Search student ID, name, roll no, mobile..."
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
-              onFocus={() => searchQuery && setIsSearchOpen(true)}
-              className="w-full bg-slate-800/90 text-white placeholder-slate-400 text-xs rounded-xl pl-10 pr-12 py-2.5 border border-slate-700 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all shadow-inner"
+              onFocus={() => searchQuery.trim() && setIsSearchOpen(true)}
+              className="w-full bg-slate-800 text-white placeholder-slate-400 text-sm rounded-lg pl-9 pr-3 py-2 border border-slate-700 focus:border-blue-500"
             />
-            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-slate-400 bg-slate-700/80 px-1.5 py-0.5 rounded font-mono font-medium">
-              F4
-            </span>
           </div>
 
-          {/* Search Dropdown Results */}
-          {isSearchOpen && searchResults.length > 0 && (
-            <div className="absolute left-0 right-0 mt-1 bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 overflow-hidden z-50">
-              <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-100 text-[11px] font-bold text-slate-500 flex justify-between">
-                <span>Students Matching "{searchQuery}"</span>
-                <span>{searchResults.length} found</span>
+          {/* Floating Search Results Panel (320px wide, white, shadow, 8px radius) */}
+          {isSearchOpen && (
+            <div className="absolute left-0 mt-1.5 w-80 bg-white text-slate-900 rounded-lg shadow-xl border border-slate-200 overflow-hidden z-50">
+              <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 flex items-center justify-between">
+                <span className="truncate">Matches for "{searchQuery}"</span>
+                <span className="text-slate-400 font-mono shrink-0 ml-2">{searchResults.length}</span>
               </div>
-              <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
-                {searchResults.map((s) => {
-                  const due = db.calculateStudentDueSync(s.id);
-                  return (
-                    <div
-                      key={s.id}
-                      onClick={() => handleSelectSearchResult(s.id)}
-                      className="px-3.5 py-2.5 hover:bg-blue-50 cursor-pointer flex items-center justify-between transition-colors"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-300 flex items-center justify-center font-bold text-[10px] text-slate-700 shrink-0">
-                          {typeof s.classNum === 'string' ? s.classNum.slice(0, 2) : s.classNum}
-                        </div>
-                        <div>
-                          <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                            <span>{s.name}</span>
-                            <span className="font-mono text-[11px] text-blue-700 bg-blue-50 px-1.5 py-0.2 rounded font-semibold">
-                              {s.id}
+              {searchResults.length === 0 ? (
+                <div className="px-3 py-4 text-xs text-slate-500 text-center">
+                  No matching student records found.
+                </div>
+              ) : (
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                  {searchResults.map((s) => {
+                    const due = db.calculateStudentDueSync(s.id);
+                    return (
+                      <button
+                        type="button"
+                        key={s.id}
+                        onClick={() => handleSelectSearchResult(s.id)}
+                        className="w-full text-left px-3 py-2.5 hover:bg-slate-50 flex items-center justify-between gap-2 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-900 truncate">
+                            {s.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5">
+                            <span className="font-mono text-blue-700 font-semibold">{s.id}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              Class {s.classNum}-{s.section}
                             </span>
                           </div>
-                          <div className="text-[11px] text-slate-500">
-                            Class {s.classNum}-{s.section} · Roll: {s.rollNo} · 📞 {s.mobile}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div
+                            className={`text-xs font-mono font-bold tabular-nums ${
+                              due > 0 ? 'text-red-600' : 'text-emerald-600'
+                            }`}
+                          >
+                            ₹{due.toLocaleString('en-IN')}
                           </div>
+                          <div className="text-[10px] text-slate-400">Due</div>
                         </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-xs font-mono font-black text-red-600 tabular-nums">
-                          ₹{due.toLocaleString('en-IN')}
-                        </div>
-                        <div className="text-[10px] text-slate-400">Due Balance</div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* Right Info: Offline SQLite Status, License, Clock, User Profile */}
-        <div className="flex items-center gap-3 shrink-0">
-          {/* Offline Database Status Pill */}
-          <div
-            className="hidden lg:flex items-center gap-2 bg-emerald-950/70 text-emerald-300 border border-emerald-800/60 px-3 py-1.5 rounded-xl text-xs font-medium shadow-2xs"
-            title="Local SQLite / IndexedDB engine active. No internet connection required."
-          >
-            <HardDrive className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>SQLite Offline Active</span>
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          </div>
-
-          {/* Software License Pill */}
-          <button
-            type="button"
-            onClick={onOpenLicenseModal}
-            className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors border shadow-2xs ${
-              license.status === 'expired'
-                ? 'bg-red-950/80 text-red-300 border-red-700/80 hover:bg-red-900/80 animate-pulse'
-                : license.isTrial
-                ? 'bg-amber-950/80 text-amber-300 border-amber-700/80 hover:bg-amber-900/80'
-                : 'bg-slate-800/90 text-slate-200 border-slate-700 hover:bg-slate-700/90'
-            }`}
-            title="School workstation license status"
-          >
-            {license.status === 'expired' ? (
-              <>
-                <ShieldAlert className="w-3.5 h-3.5 text-red-400 shrink-0" />
-                <span>Expired</span>
-              </>
-            ) : license.isTrial ? (
-              <>
-                <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>Trial: {db.getDaysRemaining()}d</span>
-              </>
-            ) : (
-              <>
-                <Award className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Pro License</span>
-              </>
-            )}
-          </button>
-
-          {/* Live Date & Time Display */}
-          <div className="hidden xl:flex flex-col items-end text-right px-1">
-            <div className="text-xs font-mono font-bold text-slate-200 tabular-nums flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-slate-400" />
-              <span>{currentTime}</span>
-            </div>
-            <div className="text-[11px] text-slate-400 mt-0.5">{currentDate}</div>
-          </div>
-
-          {/* Logged In User & Role Switcher */}
-          <div className="relative">
+        {/* Right: New Admission (Admin only), User Info (xl+), Sign Out */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          {isAdmin && (
             <button
-              onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-              className="flex items-center gap-2 pl-2 pr-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-colors text-left"
+              type="button"
+              onClick={onOpenAddStudent}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
             >
-              <div className="w-7 h-7 rounded-full bg-blue-700 flex items-center justify-center text-xs font-bold text-white">
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>New Admission</span>
+            </button>
+          )}
+
+          {/* User Profile & Role Switcher */}
+          <div ref={userMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+              className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-800 border border-transparent hover:border-slate-700 transition-colors text-left"
+              title={`${activeUser.fullName} (${activeUser.role})`}
+            >
+              <div className="w-8 h-8 rounded-full bg-blue-700 text-white flex items-center justify-center text-xs font-bold shrink-0">
                 {activeUser.fullName.charAt(0)}
               </div>
-              <div className="hidden md:block">
-                <div className="text-xs font-semibold text-white leading-tight">
+              <div className="hidden xl:block leading-tight">
+                <div className="text-xs font-semibold text-white whitespace-nowrap">
                   {activeUser.fullName}
                 </div>
-                <div className="text-[10px] text-amber-400 flex items-center gap-0.5 font-medium">
-                  <ShieldCheck className="w-2.5 h-2.5" />
+                <div className="text-[11px] text-slate-400 whitespace-nowrap">
                   {activeUser.role}
                 </div>
               </div>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden sm:block shrink-0" />
             </button>
 
-            {/* User Dropdown */}
             {isUserMenuOpen && (
-              <div className="absolute right-0 mt-1 w-56 bg-white text-slate-900 rounded-lg shadow-xl border border-slate-200 p-1.5 z-50 text-xs">
+              <div className="absolute right-0 mt-1.5 w-60 bg-white text-slate-900 rounded-lg shadow-xl border border-slate-200 p-1.5 z-50 text-xs">
                 <div className="px-2.5 py-2 border-b border-slate-100">
-                  <div className="font-semibold text-slate-800">{activeUser.fullName}</div>
-                  <div className="text-[11px] text-slate-500 font-mono">@{activeUser.username}</div>
-                  <div className="mt-1 text-[10px] bg-slate-100 text-slate-700 font-semibold px-1.5 py-0.5 rounded inline-block">
-                    Role: {activeUser.role}
+                  <div className="font-semibold text-slate-900">{activeUser.fullName}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {activeUser.role} · <span className="font-mono">@{activeUser.username}</span>
                   </div>
                 </div>
 
                 <div className="py-1">
-                  <div className="px-2 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    Switch Active Staff Role
+                  <div className="px-2.5 py-1 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    Switch School Staff Account
                   </div>
-                  {users.map((u) => (
+                  {users
+                    .filter((u) => !db.isEnterpriseAdminAccount(u) && u.active)
+                    .map((u) => (
+                      <button
+                        type="button"
+                        key={u.id}
+                        onClick={() => handleSwitchUser(u)}
+                        className={`w-full text-left px-2.5 py-2 rounded-md flex items-center justify-between transition-colors ${
+                          activeUser.id === u.id
+                            ? 'bg-blue-50 text-blue-800 font-semibold'
+                            : 'text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate">{u.fullName}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {u.role} · @{u.username}
+                          </div>
+                        </div>
+                        {activeUser.id === u.id && (
+                          <span className="text-blue-700 font-bold shrink-0 ml-2">✓</span>
+                        )}
+                      </button>
+                    ))}
+                </div>
+
+                {onOpenLicenseModal && (
+                  <div className="border-t border-slate-100 pt-1">
                     <button
-                      key={u.id}
-                      onClick={() => handleSwitchUser(u)}
-                      className={`w-full text-left px-2.5 py-1.5 rounded flex items-center justify-between hover:bg-slate-100 ${
-                        activeUser.id === u.id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-slate-700'
-                      }`}
+                      type="button"
+                      onClick={() => {
+                        setIsUserMenuOpen(false);
+                        onOpenLicenseModal();
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-md text-slate-700 hover:bg-slate-50 font-medium"
                     >
-                      <div>
-                        <div>{u.fullName}</div>
-                        <div className="text-[10px] text-slate-400">{u.role}</div>
-                      </div>
-                      {activeUser.id === u.id && <span className="text-blue-600 font-bold">✓</span>}
+                      Workstation License Info
                     </button>
-                  ))}
-                </div>
-
-                <div className="border-t border-slate-100 pt-1 space-y-0.5">
-                  <button
-                    onClick={() => {
-                      setIsUserMenuOpen(false);
-                      onOpenLicenseModal?.();
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded text-blue-700 hover:bg-blue-50 flex items-center gap-1.5 font-medium"
-                  >
-                    <Award className="w-3.5 h-3.5 text-blue-600" />
-                    <span>School License & System Info</span>
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setIsUserMenuOpen(false);
-                      onLogout();
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded text-red-600 hover:bg-red-50 flex items-center gap-1.5 font-medium mt-0.5"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>Lock / Logout</span>
-                  </button>
-                </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
+
+          {/* Sign Out Button */}
+          <button
+            type="button"
+            onClick={onLogout}
+            title="Sign out"
+            aria-label="Sign out"
+            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/70 transition-colors shrink-0"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </div>
+
+      {/* Connection & Recovery Status Strip */}
+      {dbError ? (
+        <div className="bg-red-50 border-b border-red-200 px-4 lg:px-6 py-1.5 flex items-center justify-between gap-3 text-xs text-red-800">
+          <div className="flex items-center gap-2 min-w-0">
+            <XCircle className="w-3.5 h-3.5 text-red-600 shrink-0" />
+            <span className="font-semibold truncate">{dbError}</span>
+          </div>
+          {onClearDbError && (
+            <button
+              type="button"
+              onClick={onClearDbError}
+              className="text-xs font-semibold text-red-700 hover:text-red-900 underline shrink-0"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      ) : (
+        <div
+          className={`px-4 lg:px-6 py-1.5 border-b flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs ${
+            isOverdue
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900'
+          }`}
+        >
+          {/* Left: Database Connection Status */}
+          <div className="flex items-center gap-2 min-w-0">
+            {isOverdue ? (
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            )}
+            <span className="font-medium truncate">
+              {isOverdue
+                ? 'School database connected · Backup attention required'
+                : 'Connected to local school database'}
+            </span>
+            <span className="hidden sm:inline text-slate-400" aria-hidden="true">
+              ·
+            </span>
+            <span className="hidden sm:inline-flex items-center gap-1 text-slate-600 font-mono text-[11px] tabular-nums">
+              <Database className="w-3 h-3 text-slate-500" />
+              {db.getAllStudents().length} students
+            </span>
+          </div>
+
+          {/* Right: Backup Status & Google Drive Pending Notice */}
+          <div className="flex items-center gap-3 text-[11px] text-slate-600">
+            <button
+              type="button"
+              onClick={() => onNavigate('backup')}
+              className="inline-flex items-center gap-1.5 hover:text-blue-700 font-medium transition-colors"
+            >
+              <HardDrive className="w-3.5 h-3.5 text-slate-500" />
+              <span>
+                Last backup: <strong className="font-mono">{formattedDate}</strong>
+              </span>
+            </button>
+            <span className="hidden md:inline text-slate-300" aria-hidden="true">
+              |
+            </span>
+            <span
+              className="hidden md:inline-flex items-center gap-1 text-slate-500"
+              title="Online Google Drive backup connectivity is pending setup"
+            >
+              <CloudOff className="w-3.5 h-3.5 text-slate-400" />
+              <span>Google Drive sync: Pending</span>
+            </span>
+          </div>
+        </div>
+      )}
     </header>
   );
 };

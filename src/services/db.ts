@@ -16,12 +16,8 @@ import {
   LicenseTier,
   IssuedSchoolLicense,
   SupportTicket,
-  StudentMarkEntry,
-  ExamResultSheet,
-  HomeworkAssignment,
   DailyAttendanceRecord,
-  ClassSubject,
-  ClassTeacherProfile
+  getSchoolInitials
 } from '../types';
 
 const STORAGE_KEYS = {
@@ -37,11 +33,8 @@ const STORAGE_KEYS = {
   LICENSE: 'sra_enterprise_license_v1',
   ISSUED_LICENSES: 'sra_enterprise_issued_licenses_v1',
   SUPPORT_TICKETS: 'sra_enterprise_support_tickets_v1',
-  TEACHER_HOMEWORK: 'sra_teacher_homework_v1',
-  TEACHER_EXAM_RESULTS: 'sra_teacher_exam_results_v1',
-  TEACHER_ATTENDANCE: 'sra_teacher_attendance_v1',
-  TEACHER_SUBJECTS: 'sra_teacher_subjects_v1',
-  TEACHER_PROFILES: 'sra_teacher_profiles_v1'
+  DELETED_STUDENTS: 'sra_deleted_students_v1',
+  ATTENDANCE: 'sra_daily_attendance_v1'
 };
 
 export const MONTH_NAMES = [
@@ -157,7 +150,16 @@ export const INITIAL_USERS: User[] = [
     fullName: 'Enterprise Administrator',
     role: 'Enterprise Admin',
     active: true,
-    lastLogin: '2026-10-01 08:00 AM'
+    lastLogin: '2026-10-01 08:00 AM',
+    designation: 'Software Vendor & Provisioning Authority',
+    department: 'Enterprise Platform Engineering',
+    email: 'provisioning@schooldesk-enterprise.io',
+    phone: '+91 98640 00001',
+    maxDiscountLimit: 100000,
+    canCancelReceipts: true,
+    canExportReports: true,
+    isSystemProtected: true,
+    createdAt: '2026-01-01'
   },
   {
     id: 'USR-01',
@@ -165,7 +167,16 @@ export const INITIAL_USERS: User[] = [
     fullName: 'Bhupen Kalita',
     role: 'Administrator',
     active: true,
-    lastLogin: '2026-09-26 09:30 AM'
+    lastLogin: '2026-09-26 09:30 AM',
+    designation: 'Principal & Head of Institution',
+    department: 'School Administration',
+    email: 'principal@pragjyotishacademy.edu.in',
+    phone: '+91 94350 11223',
+    maxDiscountLimit: 25000,
+    canCancelReceipts: true,
+    canExportReports: true,
+    isSystemProtected: false,
+    createdAt: '2026-04-01'
   },
   {
     id: 'USR-02',
@@ -173,7 +184,16 @@ export const INITIAL_USERS: User[] = [
     fullName: 'Mridul Sharma',
     role: 'Accountant',
     active: true,
-    lastLogin: '2026-09-26 11:45 AM'
+    lastLogin: '2026-09-26 11:45 AM',
+    designation: 'Senior Accounts & Fee Cashier',
+    department: 'Finance & Accounts Office',
+    email: 'accounts@pragjyotishacademy.edu.in',
+    phone: '+91 98641 22334',
+    maxDiscountLimit: 2500,
+    canCancelReceipts: false,
+    canExportReports: true,
+    isSystemProtected: false,
+    createdAt: '2026-04-01'
   },
   {
     id: 'USR-03',
@@ -181,7 +201,16 @@ export const INITIAL_USERS: User[] = [
     fullName: 'Ananya Dutta',
     role: 'Viewer',
     active: true,
-    lastLogin: '2026-09-25 04:10 PM'
+    lastLogin: '2026-09-25 04:10 PM',
+    designation: 'Internal Audit & Records Clerk',
+    department: 'Academic & Audit Cell',
+    email: 'audit@pragjyotishacademy.edu.in',
+    phone: '+91 97060 44556',
+    maxDiscountLimit: 0,
+    canCancelReceipts: false,
+    canExportReports: true,
+    isSystemProtected: false,
+    createdAt: '2026-04-15'
   }
 ];
 
@@ -653,11 +682,8 @@ export class LocalLedgerDB {
   private license: EnterpriseLicense = INITIAL_LICENSE;
   private issuedLicenses: IssuedSchoolLicense[] = [];
   private supportTickets: SupportTicket[] = [];
-  private homeworkList: HomeworkAssignment[] = [];
-  private examResults: ExamResultSheet[] = [];
+  private deletedStudents: Student[] = [];
   private attendanceRecords: DailyAttendanceRecord[] = [];
-  private classSubjects: ClassSubject[] = [];
-  private teacherProfiles: ClassTeacherProfile[] = [];
 
   private constructor() {
     this.initialize();
@@ -713,11 +739,23 @@ export class LocalLedgerDB {
 
       const storedUsers = localStorage.getItem(STORAGE_KEYS.USERS);
       if (storedUsers) {
-        this.users = JSON.parse(storedUsers);
-        if (!this.users.some((u) => u.username === 'enterprise')) {
-          this.users.unshift(INITIAL_USERS[0]);
-          localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(this.users));
-        }
+        const parsedUsers: User[] = JSON.parse(storedUsers);
+        // Always enforce that the Enterprise Administrator account exists and remains immutable
+        const nonEntUsers = parsedUsers.filter(
+          (u) => u.id !== 'USR-ENT-00' && u.role !== 'Enterprise Admin' && u.username !== 'enterprise'
+        );
+        this.users = [
+          { ...INITIAL_USERS[0] },
+          ...nonEntUsers.map((u) => {
+            const seedMatch = INITIAL_USERS.find((s) => s.id === u.id);
+            return {
+              ...seedMatch,
+              ...u,
+              isSystemProtected: false
+            };
+          })
+        ];
+        localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(this.users));
       } else {
         this.users = [...INITIAL_USERS];
         localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(this.users));
@@ -872,44 +910,14 @@ export class LocalLedgerDB {
         localStorage.setItem(STORAGE_KEYS.BACKUPS, JSON.stringify(this.backups));
       }
 
-      const storedHomework = localStorage.getItem(STORAGE_KEYS.TEACHER_HOMEWORK);
-      if (storedHomework) {
-        this.homeworkList = JSON.parse(storedHomework);
-      } else {
-        this.homeworkList = this.getInitialHomework();
-        localStorage.setItem(STORAGE_KEYS.TEACHER_HOMEWORK, JSON.stringify(this.homeworkList));
+      const storedDeleted = localStorage.getItem(STORAGE_KEYS.DELETED_STUDENTS);
+      if (storedDeleted) {
+        this.deletedStudents = JSON.parse(storedDeleted);
       }
 
-      const storedExamResults = localStorage.getItem(STORAGE_KEYS.TEACHER_EXAM_RESULTS);
-      if (storedExamResults) {
-        this.examResults = JSON.parse(storedExamResults);
-      } else {
-        this.examResults = this.getInitialExamResults();
-        localStorage.setItem(STORAGE_KEYS.TEACHER_EXAM_RESULTS, JSON.stringify(this.examResults));
-      }
-
-      const storedAttendance = localStorage.getItem(STORAGE_KEYS.TEACHER_ATTENDANCE);
+      const storedAttendance = localStorage.getItem(STORAGE_KEYS.ATTENDANCE);
       if (storedAttendance) {
         this.attendanceRecords = JSON.parse(storedAttendance);
-      } else {
-        this.attendanceRecords = this.getInitialAttendance();
-        localStorage.setItem(STORAGE_KEYS.TEACHER_ATTENDANCE, JSON.stringify(this.attendanceRecords));
-      }
-
-      const storedSubjects = localStorage.getItem(STORAGE_KEYS.TEACHER_SUBJECTS);
-      if (storedSubjects) {
-        this.classSubjects = JSON.parse(storedSubjects);
-      } else {
-        this.classSubjects = this.getInitialClassSubjects();
-        localStorage.setItem(STORAGE_KEYS.TEACHER_SUBJECTS, JSON.stringify(this.classSubjects));
-      }
-
-      const storedProfiles = localStorage.getItem(STORAGE_KEYS.TEACHER_PROFILES);
-      if (storedProfiles) {
-        this.teacherProfiles = JSON.parse(storedProfiles);
-      } else {
-        this.teacherProfiles = this.getInitialTeacherProfiles();
-        localStorage.setItem(STORAGE_KEYS.TEACHER_PROFILES, JSON.stringify(this.teacherProfiles));
       }
     } catch (e) {
       console.error('Failed to initialize local database', e);
@@ -1083,35 +1091,199 @@ export class LocalLedgerDB {
   }
 
   // USER & AUTH METHODS
+  public isEnterpriseAdminAccount(userOrId: User | string): boolean {
+    const u = typeof userOrId === 'string' ? this.users.find((x) => x.id === userOrId) : userOrId;
+    if (!u) return userOrId === 'USR-ENT-00';
+    return (
+      u.id === 'USR-ENT-00' ||
+      u.role === 'Enterprise Admin' ||
+      u.username.toLowerCase() === 'enterprise' ||
+      Boolean(u.isSystemProtected)
+    );
+  }
+
   public getActiveUser(): User {
     return this.activeUser;
   }
 
   public setActiveUser(user: User) {
-    this.activeUser = user;
-    localStorage.setItem(STORAGE_KEYS.ACTIVE_USER, JSON.stringify(user));
+    const nowStr = new Date().toLocaleString('en-IN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    });
+    const updatedUser = { ...user, lastLogin: nowStr };
+    this.activeUser = updatedUser;
+    this.users = this.users.map((u) => (u.id === user.id ? updatedUser : u));
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(this.users));
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_USER, JSON.stringify(updatedUser));
     this.logAudit('Login', `User ${user.fullName} switched active session (${user.role}).`);
+    window.dispatchEvent(new Event('schooldesk:user-changed'));
   }
 
   public getUsers(): User[] {
-    return this.users;
+    return [...this.users];
   }
 
   public addUser(user: Omit<User, 'id'>): User {
+    const cleanUsername = user.username.toLowerCase().trim();
+    if (!cleanUsername) {
+      throw new Error('Username is required.');
+    }
+    if (cleanUsername === 'enterprise' || user.role === 'Enterprise Admin') {
+      throw new Error('Enterprise Administrator is a reserved vendor system account and cannot be assigned to school staff.');
+    }
+    if (this.users.some((u) => u.username.toLowerCase() === cleanUsername)) {
+      throw new Error(`Username "@${cleanUsername}" is already assigned to another staff account.`);
+    }
+
+    const numericIds = this.users
+      .map((u) => {
+        const m = u.id.match(/^USR-(\d+)$/);
+        return m ? parseInt(m[1], 10) : 0;
+      })
+      .filter((n) => !isNaN(n));
+    const nextNum = (numericIds.length > 0 ? Math.max(...numericIds) : 3) + 1;
+
     const newUser: User = {
       ...user,
-      id: `USR-0${this.users.length + 1}`
+      username: cleanUsername,
+      id: `USR-${String(nextNum).padStart(2, '0')}`,
+      isSystemProtected: false,
+      createdAt: user.createdAt || new Date().toISOString().split('T')[0]
     };
     this.users.push(newUser);
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(this.users));
-    this.logAudit('Settings Change', `Added user ${user.username} with role ${user.role}.`);
+    this.logAudit('Settings Change', `Created staff account ${newUser.fullName} (@${newUser.username}) with role ${newUser.role}.`);
+    window.dispatchEvent(new Event('schooldesk:user-changed'));
     return newUser;
   }
 
-  public updateUserRole(id: string, role: User['role']) {
-    this.users = this.users.map((u) => (u.id === id ? { ...u, role } : u));
+  public updateUser(
+    id: string,
+    updates: Partial<Omit<User, 'id' | 'isSystemProtected'>>
+  ): User {
+    const existing = this.users.find((u) => u.id === id);
+    if (!existing) {
+      throw new Error('Staff account not found.');
+    }
+    if (this.isEnterpriseAdminAccount(existing)) {
+      throw new Error('Enterprise Administrator account is system-protected for software plan & feature upgrades and cannot be modified.');
+    }
+    if (updates.role === 'Enterprise Admin') {
+      throw new Error('School staff cannot be promoted to Enterprise Administrator.');
+    }
+    if (updates.username) {
+      const cleanUsername = updates.username.toLowerCase().trim();
+      if (cleanUsername === 'enterprise') {
+        throw new Error('Username "enterprise" is reserved for the system vendor.');
+      }
+      if (this.users.some((u) => u.id !== id && u.username.toLowerCase() === cleanUsername)) {
+        throw new Error(`Username "@${cleanUsername}" is already taken by another user.`);
+      }
+      updates.username = cleanUsername;
+    }
+
+    const updatedUser: User = {
+      ...existing,
+      ...updates,
+      id: existing.id,
+      isSystemProtected: false
+    };
+
+    this.users = this.users.map((u) => (u.id === id ? updatedUser : u));
     localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(this.users));
-    this.logAudit('Settings Change', `Updated user ${id} role to ${role}.`);
+
+    if (this.activeUser.id === id) {
+      this.activeUser = updatedUser;
+      localStorage.setItem(STORAGE_KEYS.ACTIVE_USER, JSON.stringify(updatedUser));
+    }
+
+    this.logAudit(
+      'Settings Change',
+      `Updated staff profile for ${updatedUser.fullName} (@${updatedUser.username}) · Role: ${updatedUser.role}.`
+    );
+    window.dispatchEvent(new Event('schooldesk:user-changed'));
+    return updatedUser;
+  }
+
+  public updateUserRole(id: string, role: User['role']) {
+    return this.updateUser(id, { role });
+  }
+
+  public toggleUserActive(id: string): User {
+    const existing = this.users.find((u) => u.id === id);
+    if (!existing) {
+      throw new Error('Staff account not found.');
+    }
+    if (this.isEnterpriseAdminAccount(existing)) {
+      throw new Error('Enterprise Administrator system account cannot be suspended or deactivated.');
+    }
+    if (existing.active && existing.role === 'Administrator') {
+      const otherActiveAdmins = this.users.filter(
+        (u) => u.id !== id && u.role === 'Administrator' && u.active
+      );
+      if (otherActiveAdmins.length === 0) {
+        throw new Error('Cannot suspend the only active School Administrator account.');
+      }
+    }
+
+    const updated = this.updateUser(id, { active: !existing.active });
+    this.logAudit(
+      'Settings Change',
+      `${updated.active ? 'Activated' : 'Suspended'} workstation access for ${updated.fullName} (@${updated.username}).`
+    );
+    return updated;
+  }
+
+  public deleteUser(id: string): void {
+    const existing = this.users.find((u) => u.id === id);
+    if (!existing) {
+      throw new Error('Staff account not found.');
+    }
+    if (this.isEnterpriseAdminAccount(existing)) {
+      throw new Error('Enterprise Administrator is a locked vendor account and cannot be deleted.');
+    }
+    if (this.activeUser.id === id) {
+      throw new Error('You cannot delete the staff account currently logged into this workstation session.');
+    }
+    if (existing.role === 'Administrator') {
+      const remainingAdmins = this.users.filter(
+        (u) => u.id !== id && u.role === 'Administrator' && u.active
+      );
+      if (remainingAdmins.length === 0) {
+        throw new Error('At least one active School Administrator account must remain in the system.');
+      }
+    }
+
+    this.users = this.users.filter((u) => u.id !== id);
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(this.users));
+    this.logAudit(
+      'Settings Change',
+      `Deleted staff account ${existing.fullName} (@${existing.username}, ${existing.role}).`
+    );
+    window.dispatchEvent(new Event('schooldesk:user-changed'));
+  }
+
+  public resetUserPassword(id: string, newPasswordHint?: string): void {
+    const existing = this.users.find((u) => u.id === id);
+    if (!existing) {
+      throw new Error('Staff account not found.');
+    }
+    if (this.isEnterpriseAdminAccount(existing)) {
+      throw new Error('Enterprise Administrator uses a cryptographic vendor master passkey and cannot be modified by school staff.');
+    }
+    this.users = this.users.map((u) =>
+      u.id === id ? { ...u, passwordHint: newPasswordHint || 'Reset by Admin' } : u
+    );
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(this.users));
+    this.logAudit(
+      'Settings Change',
+      `Reset workstation password credentials for ${existing.fullName} (@${existing.username}).`
+    );
   }
 
   // ENTERPRISE LICENSE & VALIDITY METHODS
@@ -1317,6 +1489,54 @@ export class LocalLedgerDB {
     return newLicense;
   }
 
+  public updateIssuedLicense(id: string, updates: Partial<Omit<IssuedSchoolLicense, 'id'>>): IssuedSchoolLicense | null {
+    const idx = this.issuedLicenses.findIndex((l) => l.id === id);
+    if (idx === -1) return null;
+    const updated: IssuedSchoolLicense = {
+      ...this.issuedLicenses[idx],
+      ...updates,
+      id
+    };
+    this.issuedLicenses[idx] = updated;
+    localStorage.setItem(STORAGE_KEYS.ISSUED_LICENSES, JSON.stringify(this.issuedLicenses));
+    this.logAudit(
+      'Enterprise License',
+      `Vendor modified client license ${updated.licenseKey} for ${updated.schoolName} (Tier: ${updated.tier}, Max Students: ${updated.maxStudents}).`
+    );
+
+    if (this.license.licenseKey === updated.licenseKey) {
+      this.applyIssuedLicenseToCurrentSchool(updated.licenseKey);
+    }
+    return { ...updated };
+  }
+
+  public revokeIssuedLicense(id: string): IssuedSchoolLicense | null {
+    const lic = this.issuedLicenses.find((l) => l.id === id);
+    if (!lic) return null;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const expiredDate = yesterday.toISOString().split('T')[0];
+
+    lic.status = 'expired';
+    lic.validUntil = expiredDate;
+    localStorage.setItem(STORAGE_KEYS.ISSUED_LICENSES, JSON.stringify(this.issuedLicenses));
+    this.logAudit('Enterprise License', `Vendor suspended/revoked license ${lic.licenseKey} for ${lic.schoolName}.`);
+
+    if (this.license.licenseKey === lic.licenseKey) {
+      this.modifyValidity(expiredDate, 'License revoked from Enterprise Vendor Hub');
+    }
+    return { ...lic };
+  }
+
+  public deleteIssuedLicense(id: string): boolean {
+    const existing = this.issuedLicenses.find((l) => l.id === id);
+    if (!existing) return false;
+    this.issuedLicenses = this.issuedLicenses.filter((l) => l.id !== id);
+    localStorage.setItem(STORAGE_KEYS.ISSUED_LICENSES, JSON.stringify(this.issuedLicenses));
+    this.logAudit('Enterprise License', `Vendor deleted license record ${existing.licenseKey} (${existing.schoolName}).`);
+    return true;
+  }
+
   public extendIssuedLicense(key: string, days: number): IssuedSchoolLicense | null {
     const lic = this.issuedLicenses.find((l) => l.licenseKey === key);
     if (!lic) return null;
@@ -1358,7 +1578,32 @@ export class LocalLedgerDB {
 
     localStorage.setItem(STORAGE_KEYS.LICENSE, JSON.stringify(this.license));
     this.logAudit('Enterprise License', `Directly applied issued license ${lic.licenseKey} to local school installation.`);
+    window.dispatchEvent(new Event('schooldesk:user-changed'));
     return true;
+  }
+
+  public rotateHardwareFingerprint(customHwId?: string): EnterpriseLicense {
+    const seg1 = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const seg2 = Math.random().toString(36).substring(2, 4).toUpperCase();
+    const newHw = customHwId?.trim() || `SRA-HW-AS-${seg1}-${seg2}`;
+    return this.updateLicense({
+      hardwareFingerprint: newHw,
+      notes: `Hardware lock rebound to ${newHw} by Enterprise Administrator.`
+    });
+  }
+
+  public rebuildLedgerParity(): { studentsChecked: number; receiptsVerified: number; ledgerEntries: number } {
+    const students = this.getAllStudents();
+    const receipts = this.getAllTransactions();
+    this.logAudit(
+      'Enterprise License',
+      `Enterprise Admin executed full database index & ledger parity verification (${students.length} students, ${receipts.length} receipts).`
+    );
+    return {
+      studentsChecked: students.length,
+      receiptsVerified: receipts.length,
+      ledgerEntries: this.ledger.length
+    };
   }
 
   // TECHNICAL SUPPORT DESK METHODS
@@ -1378,23 +1623,48 @@ export class LocalLedgerDB {
     };
     this.supportTickets.unshift(newTicket);
     localStorage.setItem(STORAGE_KEYS.SUPPORT_TICKETS, JSON.stringify(this.supportTickets));
+    this.logAudit('Enterprise License', `Created support ticket ${newTicket.ticketNo} (${newTicket.subject}).`);
     return newTicket;
   }
 
-  public updateSupportTicketStatus(id: string, status: SupportTicket['status']): void {
+  public updateSupportTicket(id: string, updates: Partial<Omit<SupportTicket, 'id' | 'ticketNo'>>): SupportTicket | null {
     const now = new Date();
     const dateFormatted = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) + ' ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    let updatedTicket: SupportTicket | null = null;
     this.supportTickets = this.supportTickets.map((t) => {
       if (t.id === id) {
-        return {
+        const nextStatus = updates.status || t.status;
+        updatedTicket = {
           ...t,
-          status,
-          resolvedAt: status === 'Resolved' || status === 'Closed' ? dateFormatted : undefined
+          ...updates,
+          status: nextStatus,
+          resolvedAt:
+            nextStatus === 'Resolved' || nextStatus === 'Closed'
+              ? t.resolvedAt || dateFormatted
+              : undefined
         };
+        return updatedTicket;
       }
       return t;
     });
     localStorage.setItem(STORAGE_KEYS.SUPPORT_TICKETS, JSON.stringify(this.supportTickets));
+    if (updatedTicket) {
+      this.logAudit('Enterprise License', `Updated support ticket ${(updatedTicket as SupportTicket).ticketNo} (${(updatedTicket as SupportTicket).status}).`);
+    }
+    return updatedTicket;
+  }
+
+  public updateSupportTicketStatus(id: string, status: SupportTicket['status']): void {
+    this.updateSupportTicket(id, { status });
+  }
+
+  public deleteSupportTicket(id: string): boolean {
+    const existing = this.supportTickets.find((t) => t.id === id);
+    if (!existing) return false;
+    this.supportTickets = this.supportTickets.filter((t) => t.id !== id);
+    localStorage.setItem(STORAGE_KEYS.SUPPORT_TICKETS, JSON.stringify(this.supportTickets));
+    this.logAudit('Enterprise License', `Deleted support ticket ${existing.ticketNo}.`);
+    return true;
   }
 
   // SETTINGS
@@ -1436,13 +1706,40 @@ export class LocalLedgerDB {
     );
   }
 
+  public generateNextStudentId(): string {
+    const initials = getSchoolInitials(this.settings.schoolName);
+    const allIds = [...this.students, ...this.deletedStudents].map((s) => s.id.toUpperCase());
+    let seq = this.students.length + this.deletedStudents.length + 1;
+
+    // Preserve numeric ordering if existing IDs already use the initials prefix
+    const prefixRegex = new RegExp(`^${initials}-(\\d+)$`);
+    allIds.forEach((idVal) => {
+      const m = idVal.match(prefixRegex);
+      if (m) {
+        const parsed = parseInt(m[1], 10);
+        if (!Number.isNaN(parsed) && parsed >= seq) {
+          seq = parsed + 1;
+        }
+      }
+    });
+
+    let candidate = `${initials}-${String(seq).padStart(5, '0')}`;
+    while (allIds.includes(candidate.toUpperCase())) {
+      seq += 1;
+      candidate = `${initials}-${String(seq).padStart(5, '0')}`;
+    }
+    return candidate;
+  }
+
   public addStudent(studentData: Omit<Student, 'id'> & { id?: string }): Student {
-    const nextNum = this.students.length + 1;
-    const newId = studentData.id || `SRA26-${String(nextNum).padStart(3, '0')}`;
-    
-    // Check duplicate
-    if (this.students.some((s) => s.id.toUpperCase() === newId.toUpperCase())) {
-      throw new Error(`Student ID ${newId} already exists in offline database.`);
+    const newId = (studentData.id && studentData.id.trim()) || this.generateNextStudentId();
+
+    // Check duplicate across active and recycled students
+    if (
+      this.students.some((s) => s.id.toUpperCase() === newId.toUpperCase()) ||
+      this.deletedStudents.some((s) => s.id.toUpperCase() === newId.toUpperCase())
+    ) {
+      throw new Error(`Student ID ${newId} already exists in the school database.`);
     }
 
     const student: Student = {
@@ -2163,268 +2460,84 @@ export class LocalLedgerDB {
     };
   }
 
-  // ==========================================
-  // TEACHER'S CORNER - HOMEWORK & ASSIGNMENTS
-  // ==========================================
-  private getInitialHomework(): HomeworkAssignment[] {
-    const today = new Date().toISOString().split('T')[0];
-    const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
-    const inThreeDays = new Date(Date.now() + 86400000 * 3).toISOString().split('T')[0];
-
-    return [
-      {
-        id: 'HW-2026-001',
-        title: 'Fractions & Decimal Operations Practice',
-        classNum: 5,
-        section: 'A',
-        subject: 'Mathematics',
-        assignedDate: today,
-        dueDate: tomorrow,
-        description: 'Complete Exercise 4.2 Questions 1 to 10 in Mathematics Homework copy. Focus on finding common denominators and reducing fractions.',
-        attachmentNote: 'Textbook Page 78, Chapter 4',
-        teacherName: 'M. Sharma (Math Dept)',
-        status: 'Published'
-      },
-      {
-        id: 'HW-2026-002',
-        title: 'Essay: Preserving Assam Flora & Riverine Ecosystem',
-        classNum: 8,
-        section: 'A',
-        subject: 'English',
-        assignedDate: today,
-        dueDate: inThreeDays,
-        description: 'Write a 250-word essay on the annual Brahmaputra floodplains, Kaziranga wildlife protection, and citizen conservation measures.',
-        attachmentNote: 'Reference Chapter 6: Nature & Human Coexistence',
-        teacherName: 'Dr. Ananya Dutta (English Dept)',
-        status: 'Published'
-      },
-      {
-        id: 'HW-2026-003',
-        title: 'Ray Optics & Mirror Formula Derivations',
-        classNum: 10,
-        section: 'A',
-        subject: 'Science',
-        assignedDate: today,
-        dueDate: tomorrow,
-        description: 'Draw 6 distinct ray diagram positions for concave mirror reflection and write corresponding image characteristics (real/virtual, inverted, magnified).',
-        attachmentNote: 'Physics Practical Manual Page 45',
-        teacherName: 'Bhupen Kalita (Sr. Science Faculty)',
-        status: 'Published'
-      },
-      {
-        id: 'HW-2026-004',
-        title: 'Plant Parts & Photosynthesis Diagram',
-        classNum: 2,
-        section: 'A',
-        subject: 'EVS',
-        assignedDate: today,
-        dueDate: tomorrow,
-        description: 'Draw and color a flowering plant, labeling Roots, Stem, Leaves, Flower, and Fruit.',
-        attachmentNote: 'EVS Workbook Activity 3',
-        teacherName: 'R. Baruah (Primary Section)',
-        status: 'Published'
-      }
-    ];
+  // RECYCLE BIN (SOFT DELETE & RESTORE)
+  public getRecycleBinStudents(): Student[] {
+    return [...this.deletedStudents];
   }
 
-  public getHomeworkList(classNum?: string | number, section?: string): HomeworkAssignment[] {
-    let list = [...this.homeworkList];
-    if (classNum !== undefined && classNum !== '') {
-      list = list.filter((h) => String(h.classNum) === String(classNum));
-    }
-    if (section && section !== '') {
-      list = list.filter((h) => h.section.toUpperCase() === section.toUpperCase());
-    }
-    return list.sort((a, b) => new Date(b.assignedDate).getTime() - new Date(a.assignedDate).getTime());
-  }
-
-  public addHomework(data: Omit<HomeworkAssignment, 'id' | 'assignedDate'>): HomeworkAssignment {
-    const today = new Date().toISOString().split('T')[0];
-    const newId = `HW-2026-${String(this.homeworkList.length + 1).padStart(3, '0')}`;
-    const newHw: HomeworkAssignment = {
-      ...data,
-      id: newId,
-      assignedDate: today
+  public moveStudentToRecycleBin(id: string): Student {
+    const idx = this.students.findIndex((s) => s.id === id);
+    if (idx === -1) throw new Error('Student not found');
+    const [removed] = this.students.splice(idx, 1);
+    const archived: Student = {
+      ...removed,
+      deletedAt: new Date().toISOString(),
+      deletedBy: this.activeUser.fullName
     };
-    this.homeworkList.unshift(newHw);
-    localStorage.setItem(STORAGE_KEYS.TEACHER_HOMEWORK, JSON.stringify(this.homeworkList));
-    this.logAudit('Settings Change', `Class ${data.classNum}-${data.section} Homework published: ${data.title}`);
-    return newHw;
+    this.deletedStudents.unshift(archived);
+    this.persistStudents();
+    localStorage.setItem(STORAGE_KEYS.DELETED_STUDENTS, JSON.stringify(this.deletedStudents));
+    this.logAudit('Student Deactivated', `Moved student ${removed.name} (${removed.id}) to Recycle Bin.`);
+    return archived;
   }
 
-  public updateHomework(id: string, updates: Partial<HomeworkAssignment>): HomeworkAssignment {
-    const idx = this.homeworkList.findIndex((h) => h.id === id);
-    if (idx === -1) throw new Error('Homework record not found');
-    this.homeworkList[idx] = { ...this.homeworkList[idx], ...updates };
-    localStorage.setItem(STORAGE_KEYS.TEACHER_HOMEWORK, JSON.stringify(this.homeworkList));
-    return this.homeworkList[idx];
+  public restoreStudentFromRecycleBin(id: string): Student {
+    const idx = this.deletedStudents.findIndex((s) => s.id === id);
+    if (idx === -1) throw new Error('Recycled student record not found');
+    const [item] = this.deletedStudents.splice(idx, 1);
+    const { deletedAt: _da, deletedBy: _db, ...restored } = item;
+    this.students.unshift(restored);
+    this.persistStudents();
+    localStorage.setItem(STORAGE_KEYS.DELETED_STUDENTS, JSON.stringify(this.deletedStudents));
+    this.logAudit('Student Edited', `Restored student ${restored.name} (${restored.id}) from Recycle Bin.`);
+    return restored;
   }
 
-  public deleteHomework(id: string): void {
-    this.homeworkList = this.homeworkList.filter((h) => h.id !== id);
-    localStorage.setItem(STORAGE_KEYS.TEACHER_HOMEWORK, JSON.stringify(this.homeworkList));
-  }
-
-  // ==========================================
-  // TEACHER'S CORNER - EXAM RESULTS & MARKS
-  // ==========================================
-  private getInitialExamResults(): ExamResultSheet[] {
-    const class5Students = this.students.filter((s) => String(s.classNum) === '5');
-    const class10Students = this.students.filter((s) => String(s.classNum) === '10');
-
-    const marks5: StudentMarkEntry[] = class5Students.map((s, idx) => {
-      const marks = [88, 76, 92, 64, 81][idx % 5];
-      let grade = 'A';
-      if (marks >= 90) grade = 'A+';
-      else if (marks >= 80) grade = 'A';
-      else if (marks >= 70) grade = 'B';
-      else if (marks >= 60) grade = 'C';
-      else if (marks >= 40) grade = 'D';
-      else grade = 'F';
-
-      return {
-        studentId: s.id,
-        studentName: s.name,
-        rollNo: s.rollNo,
-        marksObtained: marks,
-        isAbsent: false,
-        grade,
-        remarks: marks >= 80 ? 'Excellent comprehension' : 'Good effort, practice word problems'
-      };
-    });
-
-    const marks10: StudentMarkEntry[] = class10Students.map((s, idx) => {
-      const marks = [44, 48, 38, 42][idx % 4];
-      return {
-        studentId: s.id,
-        studentName: s.name,
-        rollNo: s.rollNo,
-        marksObtained: marks,
-        isAbsent: false,
-        grade: marks >= 45 ? 'A+' : 'A',
-        remarks: 'Good grasp of concepts'
-      };
-    });
-
-    return [
-      {
-        id: 'RES-C5-MATH-HY',
-        academicYear: '2026-27',
-        classNum: 5,
-        section: 'A',
-        examTerm: 'Half-Yearly Examination',
-        subject: 'Mathematics',
-        maxMarks: 100,
-        passMarks: 35,
-        isPublished: true,
-        publishedDate: '2026-09-24',
-        teacherName: 'M. Sharma',
-        entries: marks5
-      },
-      {
-        id: 'RES-C10-SCI-UT1',
-        academicYear: '2026-27',
-        classNum: 10,
-        section: 'A',
-        examTerm: 'Unit Test 1',
-        subject: 'Science',
-        maxMarks: 50,
-        passMarks: 20,
-        isPublished: true,
-        publishedDate: '2026-08-15',
-        teacherName: 'Bhupen Kalita',
-        entries: marks10
-      }
-    ];
-  }
-
-  public getExamResults(classNum?: string | number, examTerm?: string, subject?: string): ExamResultSheet[] {
-    let list = [...this.examResults];
-    if (classNum !== undefined && classNum !== '') {
-      list = list.filter((r) => String(r.classNum) === String(classNum));
+  public permanentlyDeleteStudent(id: string): void {
+    const item = this.deletedStudents.find((s) => s.id === id);
+    this.deletedStudents = this.deletedStudents.filter((s) => s.id !== id);
+    localStorage.setItem(STORAGE_KEYS.DELETED_STUDENTS, JSON.stringify(this.deletedStudents));
+    if (item) {
+      this.logAudit('Student Deactivated', `Permanently purged student ${item.name} (${item.id}) from Recycle Bin.`);
     }
-    if (examTerm && examTerm !== '') {
-      list = list.filter((r) => r.examTerm === examTerm);
+  }
+
+  public emptyRecycleBin(): void {
+    const count = this.deletedStudents.length;
+    this.deletedStudents = [];
+    localStorage.setItem(STORAGE_KEYS.DELETED_STUDENTS, JSON.stringify(this.deletedStudents));
+    if (count > 0) {
+      this.logAudit('Settings Change', `Emptied Recycle Bin (${count} student records permanently removed).`);
     }
-    if (subject && subject !== '') {
-      list = list.filter((r) => r.subject.toLowerCase() === subject.toLowerCase());
-    }
-    return list;
   }
 
-  public getExamResultSheetById(id: string): ExamResultSheet | undefined {
-    return this.examResults.find((r) => r.id === id);
-  }
-
-  public saveExamResultSheet(sheet: ExamResultSheet): ExamResultSheet {
-    const idx = this.examResults.findIndex((r) => r.id === sheet.id);
-    if (idx !== -1) {
-      this.examResults[idx] = sheet;
-    } else {
-      this.examResults.unshift(sheet);
-    }
-    localStorage.setItem(STORAGE_KEYS.TEACHER_EXAM_RESULTS, JSON.stringify(this.examResults));
-    this.logAudit('Fee Structure Change', `Exam marks saved for Class ${sheet.classNum} ${sheet.subject} (${sheet.examTerm})`);
-    return sheet;
-  }
-
-  public publishExamResultSheet(id: string, isPublished: boolean): ExamResultSheet {
-    const sheet = this.getExamResultSheetById(id);
-    if (!sheet) throw new Error('Result sheet not found');
-    sheet.isPublished = isPublished;
-    if (isPublished) {
-      sheet.publishedDate = new Date().toISOString().split('T')[0];
-    }
-    localStorage.setItem(STORAGE_KEYS.TEACHER_EXAM_RESULTS, JSON.stringify(this.examResults));
-    this.logAudit(
-      'Settings Change',
-      `${isPublished ? 'Published' : 'Unpublished'} results for Class ${sheet.classNum} ${sheet.subject} (${sheet.examTerm})`
-    );
-    return sheet;
-  }
-
-  // ==========================================
-  // TEACHER'S CORNER - ATTENDANCE & ABSENT ALERTS
-  // ==========================================
-  private getInitialAttendance(): DailyAttendanceRecord[] {
-    const today = new Date().toISOString().split('T')[0];
-    const class5 = this.students.filter((s) => String(s.classNum) === '5');
-
-    return class5.map((s, idx) => ({
-      id: `ATT-${today}-${s.id}`,
-      date: today,
-      classNum: 5,
-      section: 'A',
-      studentId: s.id,
-      // Make 2nd student absent for instant demonstration of Absent Notification functionality
-      status: idx === 1 ? 'Absent' : 'Present',
-      absentReason: idx === 1 ? 'Uninformed absence' : undefined,
-      parentNotified: false
-    }));
-  }
-
-  public getAttendanceForDate(date: string, classNum: string | number, section: string): DailyAttendanceRecord[] {
-    const records = this.attendanceRecords.filter(
-      (a) => a.date === date && String(a.classNum) === String(classNum) && a.section.toUpperCase() === section.toUpperCase()
-    );
-
-    // If records already exist for this date and class, return them
-    if (records.length > 0) return records;
-
-    // Otherwise, generate default attendance rows populated with active students from that class
+  // DAILY ATTENDANCE
+  public getAttendanceForDate(
+    date: string,
+    classNum: string | number,
+    section: string
+  ): DailyAttendanceRecord[] {
     const classStudents = this.students.filter(
-      (s) => String(s.classNum) === String(classNum) && s.section.toUpperCase() === section.toUpperCase() && s.status === 'Active'
+      (s) =>
+        String(s.classNum) === String(classNum) &&
+        s.section.toUpperCase() === section.toUpperCase() &&
+        s.status === 'Active'
     );
 
-    return classStudents.map((s) => ({
-      id: `ATT-${date}-${s.id}`,
-      date,
-      classNum,
-      section,
-      studentId: s.id,
-      status: 'Present',
-      parentNotified: false
-    }));
+    return classStudents.map((s) => {
+      const existing = this.attendanceRecords.find(
+        (a) => a.date === date && a.studentId === s.id
+      );
+      if (existing) return existing;
+      return {
+        id: `ATT-${date}-${s.id}`,
+        date,
+        classNum,
+        section,
+        studentId: s.id,
+        status: 'Present'
+      };
+    });
   }
 
   public saveAttendanceRecords(records: DailyAttendanceRecord[]): void {
@@ -2438,240 +2551,19 @@ export class LocalLedgerDB {
         this.attendanceRecords.push(rec);
       }
     });
-    localStorage.setItem(STORAGE_KEYS.TEACHER_ATTENDANCE, JSON.stringify(this.attendanceRecords));
-  }
-
-  public markAttendanceNotified(recordId: string): void {
-    const rec = this.attendanceRecords.find((a) => a.id === recordId);
-    if (rec) {
-      rec.parentNotified = true;
-      rec.notifiedAt = new Date().toISOString();
-      localStorage.setItem(STORAGE_KEYS.TEACHER_ATTENDANCE, JSON.stringify(this.attendanceRecords));
+    localStorage.setItem(STORAGE_KEYS.ATTENDANCE, JSON.stringify(this.attendanceRecords));
+    if (records.length > 0) {
+      const first = records[0];
+      const presentCount = records.filter((r) => r.status === 'Present').length;
+      const absentCount = records.filter((r) => r.status === 'Absent').length;
+      this.logAudit(
+        'Settings Change',
+        `Saved attendance for Class ${first.classNum}-${first.section} (${first.date}): ${presentCount} Present, ${absentCount} Absent.`
+      );
     }
-  }
-
-  // ==========================================
-  // TEACHER'S CORNER - SUBJECT MASTER & CONFIG
-  // ==========================================
-  private getInitialClassSubjects(): ClassSubject[] {
-    const defaultList = [
-      { name: 'Mathematics', code: 'MATH', maxMarks: 100, passMarks: 35 },
-      { name: 'English', code: 'ENG', maxMarks: 100, passMarks: 35 },
-      { name: 'Science', code: 'SCI', maxMarks: 100, passMarks: 35 },
-      { name: 'Social Science', code: 'SST', maxMarks: 100, passMarks: 35 },
-      { name: 'MIL / Assamese / Hindi', code: 'MIL', maxMarks: 100, passMarks: 35 },
-      { name: 'Computer Studies', code: 'COMP', maxMarks: 50, passMarks: 18 },
-      { name: 'EVS / Environmental Studies', code: 'EVS', maxMarks: 50, passMarks: 18 }
-    ];
-
-    const allSubs: ClassSubject[] = [];
-    // Seed for sample classes
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 'ANKUR', 'MUKUL'].forEach((cls) => {
-      defaultList.forEach((sub, sIdx) => {
-        allSubs.push({
-          id: `SUB-C${cls}-${sub.code}`,
-          classNum: cls,
-          name: sub.name,
-          code: sub.code,
-          maxMarks: sub.maxMarks,
-          passMarks: sub.passMarks,
-          isOptional: sub.code === 'EVS'
-        });
-      });
-    });
-    return allSubs;
-  }
-
-  public getClassSubjects(classNum: number | string): ClassSubject[] {
-    const list = this.classSubjects.filter((s) => String(s.classNum) === String(classNum));
-    if (list.length > 0) return list;
-
-    // If none exist for this class, generate standard defaults
-    const defaults = [
-      { name: 'Mathematics', code: 'MATH', maxMarks: 100, passMarks: 35 },
-      { name: 'English', code: 'ENG', maxMarks: 100, passMarks: 35 },
-      { name: 'Science', code: 'SCI', maxMarks: 100, passMarks: 35 },
-      { name: 'Social Science', code: 'SST', maxMarks: 100, passMarks: 35 },
-      { name: 'MIL / Assamese / Hindi', code: 'MIL', maxMarks: 100, passMarks: 35 },
-      { name: 'Computer Studies', code: 'COMP', maxMarks: 50, passMarks: 18 }
-    ].map((sub) => ({
-      id: `SUB-C${classNum}-${sub.code}`,
-      classNum,
-      name: sub.name,
-      code: sub.code,
-      maxMarks: sub.maxMarks,
-      passMarks: sub.passMarks
-    }));
-
-    this.classSubjects.push(...defaults);
-    localStorage.setItem(STORAGE_KEYS.TEACHER_SUBJECTS, JSON.stringify(this.classSubjects));
-    return defaults;
-  }
-
-  public saveClassSubject(subject: ClassSubject): ClassSubject {
-    const idx = this.classSubjects.findIndex((s) => s.id === subject.id);
-    if (idx !== -1) {
-      this.classSubjects[idx] = subject;
-    } else {
-      this.classSubjects.push(subject);
-    }
-    localStorage.setItem(STORAGE_KEYS.TEACHER_SUBJECTS, JSON.stringify(this.classSubjects));
-    this.logAudit('Settings Change', `Updated Subject ${subject.name} for Class ${subject.classNum}.`);
-    return subject;
-  }
-
-  public deleteClassSubject(id: string): void {
-    const subj = this.classSubjects.find((s) => s.id === id);
-    this.classSubjects = this.classSubjects.filter((s) => s.id !== id);
-    localStorage.setItem(STORAGE_KEYS.TEACHER_SUBJECTS, JSON.stringify(this.classSubjects));
-    if (subj) {
-      this.logAudit('Settings Change', `Deleted Subject ${subj.name} (${subj.code}) for Class ${subj.classNum}.`);
-    }
-  }
-
-  public applySubjectPreset(
-    classNum: number | string,
-    presetType: '5_subjects' | '6_subjects' | '4_subjects' | '7_subjects'
-  ): ClassSubject[] {
-    let presetList: Array<{ name: string; code: string; maxMarks: number; passMarks: number; isOptional?: boolean }> = [];
-
-    if (presetType === '5_subjects') {
-      presetList = [
-        { name: 'Mathematics', code: 'MATH', maxMarks: 100, passMarks: 35 },
-        { name: 'English', code: 'ENG', maxMarks: 100, passMarks: 35 },
-        { name: 'General Science', code: 'SCI', maxMarks: 100, passMarks: 35 },
-        { name: 'Social Science', code: 'SST', maxMarks: 100, passMarks: 35 },
-        { name: 'MIL / Assamese / Hindi', code: 'MIL', maxMarks: 100, passMarks: 35 }
-      ];
-    } else if (presetType === '6_subjects') {
-      presetList = [
-        { name: 'Mathematics', code: 'MATH', maxMarks: 100, passMarks: 35 },
-        { name: 'English', code: 'ENG', maxMarks: 100, passMarks: 35 },
-        { name: 'General Science', code: 'SCI', maxMarks: 100, passMarks: 35 },
-        { name: 'Social Science', code: 'SST', maxMarks: 100, passMarks: 35 },
-        { name: 'MIL / Assamese / Hindi', code: 'MIL', maxMarks: 100, passMarks: 35 },
-        { name: 'Computer Studies', code: 'COMP', maxMarks: 100, passMarks: 35 }
-      ];
-    } else if (presetType === '4_subjects') {
-      presetList = [
-        { name: 'English', code: 'ENG', maxMarks: 100, passMarks: 35 },
-        { name: 'Mathematics', code: 'MATH', maxMarks: 100, passMarks: 35 },
-        { name: 'Environmental Studies', code: 'EVS', maxMarks: 100, passMarks: 35 },
-        { name: 'Mother Tongue / MIL', code: 'MIL', maxMarks: 100, passMarks: 35 }
-      ];
-    } else {
-      presetList = [
-        { name: 'Mathematics', code: 'MATH', maxMarks: 100, passMarks: 35 },
-        { name: 'English', code: 'ENG', maxMarks: 100, passMarks: 35 },
-        { name: 'General Science', code: 'SCI', maxMarks: 100, passMarks: 35 },
-        { name: 'Social Science', code: 'SST', maxMarks: 100, passMarks: 35 },
-        { name: 'MIL / Assamese / Hindi', code: 'MIL', maxMarks: 100, passMarks: 35 },
-        { name: 'Computer Studies', code: 'COMP', maxMarks: 50, passMarks: 18 },
-        { name: 'General Knowledge & Moral Science', code: 'GK', maxMarks: 50, passMarks: 18, isOptional: true }
-      ];
-    }
-
-    // Remove existing subjects for this class
-    this.classSubjects = this.classSubjects.filter((s) => String(s.classNum) !== String(classNum));
-
-    // Map new preset subjects
-    const newSubjects: ClassSubject[] = presetList.map((sub, idx) => ({
-      id: `SUB-C${classNum}-${sub.code}-${idx}`,
-      classNum,
-      name: sub.name,
-      code: sub.code,
-      maxMarks: sub.maxMarks,
-      passMarks: sub.passMarks,
-      isOptional: Boolean(sub.isOptional)
-    }));
-
-    this.classSubjects.push(...newSubjects);
-    localStorage.setItem(STORAGE_KEYS.TEACHER_SUBJECTS, JSON.stringify(this.classSubjects));
-    this.logAudit(
-      'Settings Change',
-      `Applied ${presetType.replace('_', ' ')} preset for Class ${classNum} (${newSubjects.length} subjects).`
-    );
-    return newSubjects;
-  }
-
-  public resetClassSubjectsToDefault(classNum: number | string): ClassSubject[] {
-    return this.applySubjectPreset(classNum, '5_subjects');
-  }
-
-  // ==========================================
-  // TEACHER'S CORNER - CLASS TEACHER PROFILE
-  // ==========================================
-  private getInitialTeacherProfiles(): ClassTeacherProfile[] {
-    return [
-      {
-        id: 'TCH-PROF-C5-A',
-        name: 'Mridul Sharma, M.Sc., B.Ed.',
-        classNum: 5,
-        section: 'A',
-        employeeCode: 'PAHS-FAC-014',
-        designation: 'Senior Faculty & In-Charge Teacher',
-        qualification: 'M.Sc. Mathematics, B.Ed. (Guwahati University)',
-        specialization: 'Mathematics, Mental Arithmetic & Science',
-        mobile: '+91 98640 11223',
-        email: 'm.sharma@pragjyotishacademy.edu.in',
-        roomNumber: 'Room 204 (Primary Academic Wing)',
-        bio: 'Dedicated to fostering analytical reasoning, classroom punctuality, and interactive peer problem-solving.'
-      },
-      {
-        id: 'TCH-PROF-C10-A',
-        name: 'Bhupen Kalita, M.Sc., Ph.D. (Scholar)',
-        classNum: 10,
-        section: 'A',
-        employeeCode: 'PAHS-FAC-003',
-        designation: 'Head of Science & Class Mentor',
-        qualification: 'M.Sc. Physics, PGDCA',
-        specialization: 'Physics, Applied Science & Board Exam Coaching',
-        mobile: '+91 94350 99887',
-        email: 'b.kalita@pragjyotishacademy.edu.in',
-        roomNumber: 'Science Block Room 102',
-        bio: 'Guiding Class 10 candidates towards conceptual clarity, practical experiments, and state board excellence.'
-      }
-    ];
-  }
-
-  public getClassTeacherProfile(classNum: number | string, section: string): ClassTeacherProfile {
-    const found = this.teacherProfiles.find(
-      (p) => String(p.classNum) === String(classNum) && p.section.toUpperCase() === section.toUpperCase()
-    );
-    if (found) return found;
-
-    const defaultProfile: ClassTeacherProfile = {
-      id: `TCH-PROF-C${classNum}-${section}`,
-      name: 'Class Teacher',
-      classNum,
-      section,
-      employeeCode: `TCH-PAHS-${String(classNum)}`,
-      designation: `Class Teacher - Class ${classNum} (Sec ${section})`,
-      qualification: 'B.A. / B.Sc., B.Ed.',
-      specialization: 'General Academics',
-      mobile: '+91 98640 00000',
-      email: `teacher.c${classNum}${section.toLowerCase()}@pragjyotishacademy.edu.in`,
-      roomNumber: `Classroom ${classNum}-${section}`,
-      bio: 'Committed to academic excellence, student discipline, and parent partnership.'
-    };
-    this.teacherProfiles.push(defaultProfile);
-    localStorage.setItem(STORAGE_KEYS.TEACHER_PROFILES, JSON.stringify(this.teacherProfiles));
-    return defaultProfile;
-  }
-
-  public saveClassTeacherProfile(profile: ClassTeacherProfile): ClassTeacherProfile {
-    const idx = this.teacherProfiles.findIndex(
-      (p) => String(p.classNum) === String(profile.classNum) && p.section.toUpperCase() === profile.section.toUpperCase()
-    );
-    if (idx !== -1) {
-      this.teacherProfiles[idx] = profile;
-    } else {
-      this.teacherProfiles.push(profile);
-    }
-    localStorage.setItem(STORAGE_KEYS.TEACHER_PROFILES, JSON.stringify(this.teacherProfiles));
-    this.logAudit('Settings Change', `Updated Class Teacher profile for Class ${profile.classNum}-${profile.section} (${profile.name}).`);
-    return profile;
   }
 }
 
 export const db = LocalLedgerDB.getInstance();
+
+

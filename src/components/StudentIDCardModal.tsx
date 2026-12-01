@@ -1,20 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Printer,
   X,
   CreditCard,
   Download,
-  Filter,
-  CheckSquare,
-  Square,
   FileDown,
-  Loader2
+  Loader2,
+  CheckSquare,
+  Square
 } from 'lucide-react';
-import { Student, SchoolSettings, ALL_CLASSES } from '../types';
+import { Student, SchoolSettings, ALL_CLASSES, composeStudentAddress } from '../types';
 import { db } from '../services/db';
-import { SchoolCrest, SchoolOfficialSeal, PrincipalSignature } from './SchoolGraphics';
+import { SchoolCrest } from './SchoolGraphics';
 import { generateBarcodeSvg, generateQrDataUrl } from '../utils/barcode';
-import { exportElementToPdf } from '../utils/pdfExport';
+import { exportElementToPdf, exportBulkIdCardsToPdf } from '../utils/pdfExport';
 
 interface StudentIDCardModalProps {
   initialStudent?: Student;
@@ -26,30 +25,51 @@ export const StudentIDCardModal: React.FC<StudentIDCardModalProps> = ({
   onClose
 }) => {
   const [mode, setMode] = useState<'single' | 'bulk'>(initialStudent ? 'single' : 'bulk');
-  const [selectedStudent, setSelectedStudent] = useState<Student | undefined>(initialStudent);
-  const [selectedClass, setSelectedClass] = useState<number | string>(initialStudent ? initialStudent.classNum : 'ANKUR');
+  const [selectedStudent, setSelectedStudent] = useState<Student | undefined>(
+    initialStudent || db.getAllStudents()[0]
+  );
+  const [selectedClass, setSelectedClass] = useState<string>(
+    initialStudent ? String(initialStudent.classNum) : 'All'
+  );
   const [selectedSection, setSelectedSection] = useState<string>('All');
+  const [selectedBulkIds, setSelectedBulkIds] = useState<Set<string>>(new Set());
   const [qrCodeUrls, setQrCodeUrls] = useState<Record<string, string>>({});
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
 
   const settings: SchoolSettings = db.getSettings();
-  const allStudents = db.getAllStudents();
+  const allStudents = useMemo(() => db.getAllStudents(), []);
 
-  const filteredStudents = allStudents.filter((s) => {
-    if (String(s.classNum) !== String(selectedClass)) return false;
-    if (selectedSection !== 'All' && s.section !== selectedSection) return false;
-    return true;
-  });
+  const filteredBulkStudents = useMemo(() => {
+    return allStudents.filter((s) => {
+      if (selectedClass !== 'All' && String(s.classNum) !== selectedClass) return false;
+      if (selectedSection !== 'All' && s.section !== selectedSection) return false;
+      return true;
+    });
+  }, [allStudents, selectedClass, selectedSection]);
 
-  const studentsToRender = mode === 'single' ? (selectedStudent ? [selectedStudent] : []) : filteredStudents;
+  // Auto-select all filtered students when class/section filter changes
+  useEffect(() => {
+    setSelectedBulkIds(new Set(filteredBulkStudents.map((s) => s.id)));
+  }, [filteredBulkStudents]);
 
-  // Generate QR codes for students to render
+  const studentsToRender = useMemo(() => {
+    if (mode === 'single') {
+      return selectedStudent ? [selectedStudent] : [];
+    }
+    return filteredBulkStudents.filter((s) => selectedBulkIds.has(s.id));
+  }, [mode, selectedStudent, filteredBulkStudents, selectedBulkIds]);
+
+  const renderKey = studentsToRender.map((s) => s.id).join(',');
+
   useEffect(() => {
     let isMounted = true;
     const generateCodes = async () => {
       const urls: Record<string, string> = {};
       for (const s of studentsToRender) {
-        const qrUrl = await generateQrDataUrl(`ID:${s.id}|ADM:${s.admissionNo}|NAME:${s.name}|CLASS:${s.classNum}-${s.section}`, 80);
+        const qrUrl = await generateQrDataUrl(
+          `ID:${s.id}|ADM:${s.admissionNo}|NAME:${s.name}|CLASS:${s.classNum}-${s.section}`,
+          96
+        );
         urls[s.id] = qrUrl;
       }
       if (isMounted) {
@@ -60,32 +80,51 @@ export const StudentIDCardModal: React.FC<StudentIDCardModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [studentsToRender.map((s) => s.id).join(',')]);
+  }, [renderKey]);
+
+  const toggleBulkStudent = (id: string) => {
+    setSelectedBulkIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllBulk = () => {
+    if (selectedBulkIds.size === filteredBulkStudents.length) {
+      setSelectedBulkIds(new Set());
+    } else {
+      setSelectedBulkIds(new Set(filteredBulkStudents.map((s) => s.id)));
+    }
+  };
 
   const handlePrint = () => {
     window.print();
   };
 
   const handleDownloadIDCardsPdf = async () => {
+    if (studentsToRender.length === 0) return;
     setIsGeneratingPdf(true);
     try {
       if (mode === 'single' && selectedStudent) {
-        const singleCardEl = document.getElementById(`student-card-${selectedStudent.id}`) || document.getElementById('printable-receipt-area');
+        const singleCardEl = document.getElementById(`student-card-${selectedStudent.id}`);
         if (singleCardEl) {
           await exportElementToPdf(singleCardEl, {
             filename: `ID_Card_${selectedStudent.id}_${selectedStudent.name.replace(/\s+/g, '_')}.pdf`,
             format: 'id-card',
-            orientation: 'portrait',
+            orientation: 'landscape',
             scale: 3
           });
         }
       } else {
-        await exportElementToPdf('printable-receipt-area', {
-          filename: `Student_ID_Cards_Class_${selectedClass}_Session_${settings.academicYear}.pdf`,
-          format: 'a4',
-          orientation: 'portrait',
-          scale: 2.5
-        });
+        const cardEls = studentsToRender
+          .map((s) => document.getElementById(`student-card-${s.id}`))
+          .filter((el): el is HTMLElement => Boolean(el));
+        await exportBulkIdCardsToPdf(
+          cardEls,
+          `Student_ID_Cards_Class_${selectedClass}_${settings.academicYear}.pdf`
+        );
       }
     } finally {
       setIsGeneratingPdf(false);
@@ -95,24 +134,49 @@ export const StudentIDCardModal: React.FC<StudentIDCardModalProps> = ({
   const handleDownloadIDCardsHtml = () => {
     const el = document.getElementById('printable-receipt-area');
     if (!el) return;
+    const isSingle = mode === 'single';
     const cardsHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Student ID Cards - Session ${settings.academicYear}</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+Bengali:wght@400;600;700&display=swap" rel="stylesheet">
+  <title>Student ID Cards - ${settings.schoolName}</title>
   <style>
     * { box-sizing: border-box; }
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; background: #f8fafc; margin: 0; padding: 24px; color: #0f172a; }
-    .print-bar { margin-bottom: 20px; display: flex; justify-content: flex-end; }
-    .btn { background: #0f172a; color: #ffffff; border: none; padding: 10px 18px; border-radius: 6px; font-weight: bold; cursor: pointer; }
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      background: #f1f5f9;
+      margin: 0;
+      padding: 16px;
+      color: #0f172a;
+    }
+    .print-bar {
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .btn {
+      background: #1d4ed8;
+      color: #ffffff;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .cards-grid {
+      display: grid;
+      grid-template-columns: ${isSingle ? '85.6mm' : 'repeat(3, 85.6mm)'};
+      gap: 6mm;
+      justify-content: center;
+    }
     @media print {
       body { background: #ffffff; padding: 0; }
       .print-bar { display: none !important; }
-      @page { margin: 6mm; size: auto; }
+      @page {
+        size: ${isSingle ? '85.6mm 54mm' : 'A4 landscape'};
+        margin: ${isSingle ? '0mm' : '8mm'};
+      }
     }
   </style>
 </head>
@@ -120,16 +184,21 @@ export const StudentIDCardModal: React.FC<StudentIDCardModalProps> = ({
   <div class="print-bar">
     <button class="btn" onclick="window.print()">Print ID Cards</button>
   </div>
-  <div>
-    ${el.innerHTML}
+  <div class="cards-grid">
+    ${studentsToRender
+      .map((s) => document.getElementById(`student-card-${s.id}`)?.outerHTML || '')
+      .join('')}
   </div>
 </body>
 </html>`;
+
     const blob = new Blob([cardsHtml], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Student_ID_Cards_${mode === 'single' ? (selectedStudent?.id || 'Single') : `Class_${selectedClass}`}.html`;
+    a.download = `Student_ID_Cards_${
+      isSingle ? selectedStudent?.id || 'Single' : `Class_${selectedClass}`
+    }.html`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -137,272 +206,493 @@ export const StudentIDCardModal: React.FC<StudentIDCardModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
-      <div className="bg-slate-100 rounded-xl shadow-2xl max-w-5xl w-full flex flex-col max-h-[92vh] overflow-hidden border border-slate-300">
+    <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-[1px] flex items-center justify-center p-3 overflow-y-auto modal-backdrop">
+      {/* Max width ~1152px (max-w-6xl) */}
+      <div className="bg-slate-100 rounded-xl shadow-2xl max-w-6xl w-full flex flex-col max-h-[95vh] overflow-hidden border border-slate-200">
         {/* Top Control Bar */}
-        <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between shrink-0 no-print">
-          <div className="flex items-center gap-2">
-            <CreditCard className="w-5 h-5 text-blue-400" />
+        <div className="bg-slate-900 text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0 no-print">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center shrink-0">
+              <CreditCard className="w-5 h-5 text-blue-400" />
+            </div>
             <div>
-              <h2 className="text-sm font-bold tracking-tight">Print Student ID & Barcode Cards</h2>
-              <p className="text-[11px] text-slate-400">
-                Code 128 Barcode + QR Code for instant desk fee scanning
+              <h2 className="text-sm font-bold leading-tight">Student ID Card Preview & Export</h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                CR80 Landscape (85.6 × 54mm) · Bulk A4 Landscape 3 × 3 (9 cards/page)
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Mode switch */}
-            <div className="flex items-center gap-1 bg-slate-800 p-1 rounded-lg text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Single / Bulk Switcher */}
+            <div className="inline-flex items-center bg-slate-800 p-1 rounded-lg border border-slate-700 text-xs">
               <button
+                type="button"
                 onClick={() => setMode('single')}
-                className={`px-3 py-1 font-semibold rounded ${
-                  mode === 'single' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-300 hover:text-white'
+                className={`px-3 py-1.5 font-semibold rounded-md transition-colors ${
+                  mode === 'single'
+                    ? 'bg-blue-700 text-white'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Single Card
               </button>
               <button
+                type="button"
                 onClick={() => setMode('bulk')}
-                className={`px-3 py-1 font-semibold rounded ${
-                  mode === 'bulk' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-300 hover:text-white'
+                className={`px-3 py-1.5 font-semibold rounded-md transition-colors ${
+                  mode === 'bulk'
+                    ? 'bg-blue-700 text-white'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
-                Bulk Class Sheet
+                Bulk Sheet
               </button>
             </div>
 
-            {mode === 'bulk' && (
-              <div className="flex items-center gap-2 bg-slate-800 px-2 py-1 rounded-lg text-xs">
-                <span className="text-slate-400 text-[11px]">Class:</span>
-                <select
-                  value={selectedClass}
-                  onChange={(e) => setSelectedClass(isNaN(Number(e.target.value)) ? e.target.value : Number(e.target.value))}
-                  className="bg-slate-900 text-white text-xs rounded px-1.5 py-0.5 border border-slate-700"
-                >
-                  {ALL_CLASSES.map((c) => (
-                    <option key={String(c)} value={c}>
-                      {typeof c === 'string' ? c : `Class ${c}`}
-                    </option>
-                  ))}
-                </select>
-
-                <span className="text-slate-400 text-[11px] ml-1">Section:</span>
-                <select
-                  value={selectedSection}
-                  onChange={(e) => setSelectedSection(e.target.value)}
-                  className="bg-slate-900 text-white text-xs rounded px-1.5 py-0.5 border border-slate-700"
-                >
-                  <option value="All">All</option>
-                  <option value="A">Sec A</option>
-                  <option value="B">Sec B</option>
-                </select>
-              </div>
-            )}
-
-            {mode === 'single' && (
-              <select
-                value={selectedStudent?.id || ''}
-                onChange={(e) => {
-                  const s = allStudents.find((st) => st.id === e.target.value);
-                  setSelectedStudent(s);
-                }}
-                className="bg-slate-800 text-white text-xs rounded px-2 py-1 border border-slate-700 max-w-xs"
-              >
-                {allStudents.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.id} - {s.name} (Class {s.classNum}-{s.section})
-                  </option>
-                ))}
-              </select>
-            )}
-
             <button
+              type="button"
               onClick={handleDownloadIDCardsPdf}
-              disabled={isGeneratingPdf}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
-              title="Download Student ID Card in high resolution PDF format"
+              disabled={isGeneratingPdf || studentsToRender.length === 0}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors disabled:opacity-50"
             >
               {isGeneratingPdf ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-4 h-4" />
               )}
               <span>
                 {isGeneratingPdf
-                  ? 'Generating PDF...'
+                  ? 'Exporting PDF...'
                   : mode === 'single'
-                  ? 'Download ID Card (PDF)'
-                  : 'Download All (PDF)'}
+                  ? 'Export PDF (85.6×54mm)'
+                  : `Export Bulk PDF (${studentsToRender.length})`}
               </span>
             </button>
 
             <button
+              type="button"
               onClick={handleDownloadIDCardsHtml}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-xs transition-colors border border-slate-700"
-              title="Download standalone offline ID cards HTML file"
+              disabled={studentsToRender.length === 0}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold border border-slate-700 transition-colors disabled:opacity-50"
             >
-              <FileDown className="w-3.5 h-3.5 text-slate-300" />
+              <FileDown className="w-4 h-4 text-slate-300" />
               <span>HTML</span>
             </button>
 
             <button
+              type="button"
               onClick={handlePrint}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-sm transition-colors"
+              disabled={studentsToRender.length === 0}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-blue-700 hover:bg-blue-600 text-white text-xs font-semibold transition-colors disabled:opacity-50"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print Sheet</span>
+              <Printer className="w-4 h-4" />
+              <span>Print</span>
             </button>
 
-            <button onClick={onClose} className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close ID card preview"
+              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Printable Area */}
-        <div className="flex-1 overflow-y-auto p-6 bg-slate-200/90 flex justify-center">
-          <div
-            id="printable-receipt-area"
-            className="w-full max-w-4xl bg-white p-6 shadow-md rounded border border-slate-300 min-h-[500px]"
-          >
-            <div className="mb-4 text-center border-b pb-2 no-print">
-              <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Official Student Identity & Barcode Cards · Session {settings.academicYear}
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Printed on 300 GSM PVC card stock / Standard A4 perforated sheet
-              </p>
+        {/* Filter & Selection Strip */}
+        <div className="bg-white border-b border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 no-print">
+          {mode === 'single' ? (
+            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+              <label className="text-xs font-semibold text-slate-700">Select Student:</label>
+              <select
+                value={selectedStudent?.id || ''}
+                onChange={(e) => {
+                  const found = allStudents.find((st) => st.id === e.target.value);
+                  setSelectedStudent(found);
+                }}
+                className="bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-900 min-w-[260px]"
+              >
+                {allStudents.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.id} — {s.name} (Class {s.classNum}-{s.section})
+                  </option>
+                ))}
+              </select>
             </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-semibold text-slate-600">Class:</label>
+                <select
+                  value={selectedClass}
+                  onChange={(e) => setSelectedClass(e.target.value)}
+                  className="bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-900"
+                >
+                  <option value="All">All Classes</option>
+                  {ALL_CLASSES.map((c) => (
+                    <option key={String(c)} value={String(c)}>
+                      Class {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-            {/* Grid of Student ID Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-2 gap-5">
-              {studentsToRender.map((student) => {
-                const barcodeSvgString = generateBarcodeSvg(student.id, {
-                  width: 170,
-                  height: 48,
-                  displayValue: true
-                });
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-semibold text-slate-600">Section:</label>
+                <select
+                  value={selectedSection}
+                  onChange={(e) => setSelectedSection(e.target.value)}
+                  className="bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-900"
+                >
+                  <option value="All">All Sections</option>
+                  <option value="A">Sec A</option>
+                  <option value="B">Sec B</option>
+                  <option value="C">Sec C</option>
+                </select>
+              </div>
 
-                return (
-                  <div
-                    key={student.id}
-                    id={`student-card-${student.id}`}
-                    className="w-full max-w-[370px] mx-auto bg-gradient-to-b from-slate-50 via-white to-blue-50/40 rounded-xl border-2 border-slate-900 shadow-sm overflow-hidden flex flex-col justify-between text-slate-900 text-xs page-break-inside-avoid"
-                  >
-                    {/* Header Banner */}
-                    <div className="bg-slate-900 text-white p-2.5 flex items-center gap-2 border-b-2 border-amber-500">
-                      <SchoolCrest size={34} customUrl={settings.logoUrl} />
-                      <div className="leading-tight">
-                        <div className="font-extrabold text-[11px] tracking-tight uppercase">
-                          {settings.schoolName}
-                        </div>
-                        <div className="text-[9px] text-amber-300 font-medium">
-                          Academic Session {settings.academicYear}
+              <button
+                type="button"
+                onClick={toggleSelectAllBulk}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
+              >
+                {selectedBulkIds.size === filteredBulkStudents.length && filteredBulkStudents.length > 0 ? (
+                  <CheckSquare className="w-3.5 h-3.5 text-blue-700" />
+                ) : (
+                  <Square className="w-3.5 h-3.5 text-slate-400" />
+                )}
+                <span>
+                  {selectedBulkIds.size === filteredBulkStudents.length
+                    ? 'Deselect All'
+                    : 'Select All'}
+                </span>
+              </button>
+            </div>
+          )}
+
+          <div className="text-xs text-slate-500 font-mono tabular-nums">
+            Showing <strong className="text-slate-900">{studentsToRender.length}</strong> card
+            {studentsToRender.length === 1 ? '' : 's'}
+            {mode === 'bulk' && studentsToRender.length > 0 && (
+              <span> · {Math.ceil(studentsToRender.length / 9)} A4 landscape page(s)</span>
+            )}
+          </div>
+        </div>
+
+        {/* Main Content Area: Optional Bulk Picker + Live CR80 Card Preview */}
+        <div className="flex-1 overflow-hidden flex flex-col lg:flex-row">
+          {mode === 'bulk' && (
+            <div className="w-full lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 overflow-y-auto max-h-44 lg:max-h-none p-3 shrink-0 no-print">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2 pb-2">
+                Select Students ({selectedBulkIds.size}/{filteredBulkStudents.length})
+              </div>
+              <div className="space-y-1">
+                {filteredBulkStudents.map((s) => {
+                  const checked = selectedBulkIds.has(s.id);
+                  return (
+                    <button
+                      type="button"
+                      key={s.id}
+                      onClick={() => toggleBulkStudent(s.id)}
+                      className={`w-full text-left px-2.5 py-2 rounded-lg text-xs flex items-center gap-2 transition-colors border ${
+                        checked
+                          ? 'bg-blue-50 border-blue-200 text-blue-900 font-semibold'
+                          : 'bg-white border-transparent text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {checked ? (
+                        <CheckSquare className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                      ) : (
+                        <Square className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate">{s.name}</div>
+                        <div className="text-[10px] font-mono text-slate-500">
+                          {s.id} · C{s.classNum}-{s.section}
                         </div>
                       </div>
-                    </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
-                    {/* Card Body */}
-                    <div className="p-3 space-y-2">
-                      <div className="flex items-center gap-3">
-                        {/* Student Avatar / Photo */}
-                        <div className="w-16 h-20 bg-slate-100 border-2 border-slate-400 rounded-md overflow-hidden flex flex-col items-center justify-center shrink-0 shadow-inner">
-                          {student.photoUrl || student.avatarUrl ? (
-                            <img
-                              src={student.photoUrl || student.avatarUrl}
-                              alt={student.name}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <>
-                              <span className="text-xl font-extrabold text-blue-900">
+          {/* Printable Preview Canvas */}
+          <div className="flex-1 overflow-y-auto p-6 bg-slate-200/80 flex justify-center">
+            <div
+              id="printable-receipt-area"
+              className="w-full bg-white p-6 rounded-xl border border-slate-300 shadow-xs h-fit"
+            >
+              {studentsToRender.length === 0 ? (
+                <div className="py-16 text-center text-sm text-slate-500">
+                  Select at least one student to preview and export ID cards.
+                </div>
+              ) : (
+                <div
+                  className={`id-card-print-grid ${
+                    mode === 'single'
+                      ? 'flex justify-center'
+                      : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 justify-items-center'
+                  }`}
+                >
+                  {studentsToRender.map((student) => {
+                    const barcodeSvgString = generateBarcodeSvg(student.id, {
+                      width: 120,
+                      height: 22,
+                      displayValue: false
+                    });
+                    const fullAddr = composeStudentAddress({
+                      villageTown: student.villageTown,
+                      postOffice: student.postOffice,
+                      district: student.district,
+                      state: student.state,
+                      pinCode: student.pinCode,
+                      fallback: student.address
+                    });
+
+                    return (
+                      /* Exact CR80 Landscape 85.6 x 54mm Card in Arial with 3mm internal padding */
+                      <div
+                        key={student.id}
+                        id={`student-card-${student.id}`}
+                        className="font-idcard bg-white text-slate-900 page-break-inside-avoid flex flex-col justify-between overflow-hidden shrink-0"
+                        style={{
+                          width: '85.6mm',
+                          height: '54mm',
+                          padding: '3mm',
+                          border: '1px solid #cbd5e1',
+                          borderRadius: '2mm',
+                          fontFamily: 'Arial, Helvetica, sans-serif'
+                        }}
+                      >
+                        {/* Header: Logo, School Name & Address + Blue Divider */}
+                        <div
+                          style={{
+                            borderBottom: '1.5px solid #1d4ed8',
+                            paddingBottom: '1.5mm',
+                            marginBottom: '1.8mm',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '2mm'
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: '7.5mm',
+                              height: '7.5mm',
+                              borderRadius: '50%',
+                              overflow: 'hidden',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                              border: '0.5px solid #e2e8f0'
+                            }}
+                          >
+                            {settings.logoUrl ? (
+                              <img
+                                src={settings.logoUrl}
+                                alt={settings.schoolName}
+                                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                              />
+                            ) : (
+                              <SchoolCrest size={26} />
+                            )}
+                          </div>
+                          <div style={{ minWidth: 0, flex: 1, lineHeight: 1.15 }}>
+                            <div
+                              style={{
+                                fontSize: '8pt',
+                                fontWeight: 700,
+                                color: '#0f172a',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis'
+                              }}
+                            >
+                              {settings.schoolName}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '5.5pt',
+                                color: '#475569',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                marginTop: '0.4mm'
+                              }}
+                            >
+                              {settings.address}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Middle Body: Photo (17x19mm) + Details + QR (16x16mm) */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: '2.2mm',
+                            flex: 1,
+                            minHeight: 0
+                          }}
+                        >
+                          {/* Student Photo: 17 x 19mm */}
+                          <div
+                            style={{
+                              width: '17mm',
+                              height: '19mm',
+                              border: '0.6px solid #94a3b8',
+                              backgroundColor: '#f8fafc',
+                              overflow: 'hidden',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0
+                            }}
+                          >
+                            {student.photoUrl || student.avatarUrl ? (
+                              <img
+                                src={student.photoUrl || student.avatarUrl}
+                                alt={student.name}
+                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                              />
+                            ) : (
+                              <span
+                                style={{
+                                  fontSize: '12pt',
+                                  fontWeight: 700,
+                                  color: '#1e40af'
+                                }}
+                              >
                                 {student.name.charAt(0)}
                               </span>
-                              <span className="text-[8px] text-slate-500 mt-1 uppercase font-semibold">
-                                PHOTO
-                              </span>
-                            </>
-                          )}
+                            )}
+                          </div>
+
+                          {/* Student Name (8.5pt) & Supporting Details (6.2pt) */}
+                          <div style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
+                            <div
+                              style={{
+                                fontSize: '8.5pt',
+                                fontWeight: 700,
+                                color: '#0f172a',
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                marginBottom: '0.8mm'
+                              }}
+                            >
+                              {student.name}
+                            </div>
+                            <div style={{ fontSize: '6.2pt', color: '#334155' }}>
+                              <div>
+                                <strong>ID:</strong>{' '}
+                                <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#1d4ed8' }}>
+                                  {student.id}
+                                </span>{' '}
+                                | <strong>Class:</strong> {student.classNum}-{student.section}
+                              </div>
+                              <div>
+                                <strong>Roll:</strong> {student.rollNo} | <strong>DOB:</strong> {student.dob}
+                              </div>
+                              <div
+                                style={{
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis'
+                                }}
+                              >
+                                <strong>Guardian:</strong> {student.guardianName || student.fatherName}
+                              </div>
+                              <div>
+                                <strong>Phone:</strong> {student.mobile}
+                              </div>
+                              <div
+                                style={{
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis'
+                                }}
+                              >
+                                <strong>Addr:</strong> {fullAddr}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* QR Code: 16 x 16mm */}
+                          <div
+                            style={{
+                              width: '16mm',
+                              height: '16mm',
+                              flexShrink: 0,
+                              border: '0.4px solid #e2e8f0',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              backgroundColor: '#ffffff'
+                            }}
+                          >
+                            {qrCodeUrls[student.id] && (
+                              <img
+                                src={qrCodeUrls[student.id]}
+                                alt={`QR ${student.id}`}
+                                style={{ width: '15.2mm', height: '15.2mm', display: 'block' }}
+                              />
+                            )}
+                          </div>
                         </div>
 
-                        {/* Details */}
-                        <div className="flex-1 min-w-0 space-y-0.5">
-                          <div className="font-extrabold text-sm text-slate-950 truncate leading-snug">
-                            {student.name}
-                          </div>
-                          {student.nameAssamese && (
-                            <div className="text-[11px] font-assamese text-slate-700 truncate">
-                              {student.nameAssamese}
-                            </div>
-                          )}
-                          <div className="grid grid-cols-2 gap-x-1 text-[11px] text-slate-600 pt-1">
-                            <div>
-                              <span className="font-semibold text-slate-800">Class: </span>
-                              <span className="font-bold text-blue-900">
-                                {student.classNum}-{student.section}
-                              </span>
-                            </div>
-                            <div>
-                              <span className="font-semibold text-slate-800">Roll: </span>
-                              <span className="font-bold text-slate-950">{student.rollNo}</span>
-                            </div>
-                            <div>
-                              <span className="font-semibold text-slate-800">Adm No: </span>
-                              <span className="font-mono text-[10px]">{student.admissionNo}</span>
-                            </div>
-                            <div>
-                              <span className="font-semibold text-slate-800">DOB: </span>
-                              <span className="font-mono text-[10px]">{student.dob}</span>
-                            </div>
-                          </div>
-                          <div className="text-[10px] text-slate-600 truncate pt-0.5">
-                            <span className="font-semibold text-slate-800">Parent: </span>
-                            {student.guardianName || student.fatherName}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Barcode and QR Section */}
-                      <div className="bg-white p-2 rounded-lg border border-slate-200 flex items-center justify-between gap-2">
-                        {/* Code 128 Barcode */}
-                        <div className="flex-1 flex flex-col items-center">
+                        {/* Barcode Row (Code 128) */}
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            marginTop: '1mm',
+                            gap: '2mm'
+                          }}
+                        >
                           <div
                             dangerouslySetInnerHTML={{ __html: barcodeSvgString }}
-                            className="overflow-hidden"
+                            style={{ height: '6.2mm', overflow: 'hidden', display: 'flex', alignItems: 'center' }}
                           />
+                          <div
+                            style={{
+                              fontSize: '5.8pt',
+                              fontWeight: 700,
+                              color: '#1e293b',
+                              fontFamily: 'monospace'
+                            }}
+                          >
+                            {student.id}
+                          </div>
                         </div>
 
-                        {/* 2D QR Code */}
-                        {qrCodeUrls[student.id] && (
-                          <div className="shrink-0 flex flex-col items-center">
-                            <img
-                              src={qrCodeUrls[student.id]}
-                              alt={`QR ${student.id}`}
-                              className="w-12 h-12 rounded border border-slate-200"
-                            />
-                            <span className="text-[8px] font-mono text-slate-500 uppercase mt-0.5">
-                              Scan QR
-                            </span>
-                          </div>
-                        )}
+                        {/* Footer: Small Text with Thin Divider */}
+                        <div
+                          style={{
+                            borderTop: '0.5px solid #cbd5e1',
+                            paddingTop: '1mm',
+                            marginTop: '1mm',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            fontSize: '5.5pt',
+                            color: '#475569'
+                          }}
+                        >
+                          <span>Session: {student.academicYear}</span>
+                          <span>Principal / Authorized Signatory</span>
+                        </div>
                       </div>
-                    </div>
-
-                    {/* Card Footer */}
-                    <div className="bg-slate-100 border-t border-slate-200 px-3 py-1.5 flex items-center justify-between text-[9px] text-slate-600">
-                      <div className="flex items-center gap-1.5">
-                        <SchoolOfficialSeal size={22} customUrl={settings.sealUrl} />
-                        <span>Emergency: 📞 {student.mobile}</span>
-                      </div>
-                      <div className="flex flex-col items-end">
-                        <PrincipalSignature width={55} height={16} customUrl={settings.principalSignatureUrl} />
-                        <span className="font-bold text-[8px] text-slate-700 uppercase">Head of School</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
