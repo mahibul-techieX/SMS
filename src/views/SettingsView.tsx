@@ -1,12 +1,10 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
-  Settings,
   Save,
   CheckCircle2,
   Building,
   Printer,
   Smartphone,
-  Globe,
   Upload,
   Image as ImageIcon,
   Trash2,
@@ -22,25 +20,73 @@ import {
   Tag,
   Check,
   X,
-  AlertCircle
+  AlertCircle,
+  KeyRound,
+  ShieldAlert,
+  ShieldCheck,
+  Clock,
+  Award,
+  Radio,
+  Cloud,
+  RefreshCw,
+  Download,
+  ExternalLink,
+  LogOut
 } from 'lucide-react';
 import { db, DEFAULT_FEE_CATEGORIES_CONFIG } from '../services/db';
-import { SchoolSettings, EnterpriseLicense, FeeCategoryConfigItem, FeeCategoryBillingMode } from '../types';
+import { cloudLicensingDb } from '../services/firebaseCloudSync';
+import {
+  initDriveAuth,
+  connectGoogleDrive,
+  disconnectGoogleDrive,
+  getDriveAccessToken,
+  listSchoolBackupFiles,
+  uploadSchoolBackupToDrive,
+  downloadSchoolBackupFromDrive,
+  deleteSchoolBackupFromDrive,
+  DriveBackupFile
+} from '../services/googleDriveService';
+import {
+  SchoolSettings,
+  EnterpriseLicense,
+  FeeCategoryConfigItem,
+  FeeCategoryBillingMode,
+  LicenseFeatures
+} from '../types';
 import { SchoolCrest, SchoolOfficialSeal, PrincipalSignature, CashierSignature } from '../components/SchoolGraphics';
 import { resizeImageFile } from '../utils/imageUpload';
-import { KeyRound, ShieldAlert, ShieldCheck, Clock, Award } from 'lucide-react';
-import { SchoolLicenseActivationModal } from '../components/SchoolLicenseActivationModal';
 
-interface SettingsViewProps {
-  onOpenVendorPortal?: () => void;
-}
+const PLAN_KEY_ACTIVATED_STORAGE_KEY = 'schooldesk_plan_key_activated_v1';
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenVendorPortal }) => {
+export const SettingsView: React.FC = () => {
   const [settings, setSettings] = useState<SchoolSettings>(db.getSettings());
   const [license, setLicense] = useState<EnterpriseLicense>(db.getLicense());
-  const [showLicenseModal, setShowLicenseModal] = useState<boolean>(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [licenseBanner, setLicenseBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [uploadError, setUploadError] = useState<string>('');
+
+  // License Key Activation Field State (School Only)
+  const [serialKeyInput, setSerialKeyInput] = useState<string>('');
+  const [isPlanKeyActivated, setIsPlanKeyActivated] = useState<boolean>(() => {
+    return localStorage.getItem(PLAN_KEY_ACTIVATED_STORAGE_KEY) === 'true';
+  });
+  const [lastLiveSyncTime, setLastLiveSyncTime] = useState<string>(
+    cloudLicensingDb.getLastSyncTimestamp() || new Date().toLocaleTimeString('en-IN')
+  );
+
+  // Google Drive Connection & Backup Sync State
+  const [needsDriveAuth, setNeedsDriveAuth] = useState<boolean>(true);
+  const [driveUserEmail, setDriveUserEmail] = useState<string>('');
+  const [driveUserName, setDriveUserName] = useState<string>('');
+  const [isDriveSigningIn, setIsDriveSigningIn] = useState<boolean>(false);
+  const [isDriveLoading, setIsDriveLoading] = useState<boolean>(false);
+  const [driveFiles, setDriveFiles] = useState<DriveBackupFile[]>([]);
+  const [driveNotice, setDriveNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Mandatory Explicit User Confirmation Modals for Google Drive Mutations
+  const [showConfirmDriveUploadModal, setShowConfirmDriveUploadModal] = useState<boolean>(false);
+  const [driveFileToDelete, setDriveFileToDelete] = useState<DriveBackupFile | null>(null);
+  const [driveFileToRestore, setDriveFileToRestore] = useState<DriveBackupFile | null>(null);
 
   // Custom Category Add State
   const [showAddCategoryModal, setShowAddCategoryModal] = useState<boolean>(false);
@@ -52,14 +98,233 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenVendorPortal }
   const [newCatClassRange, setNewCatClassRange] = useState('All Classes');
   const [newCatNotes, setNewCatNotes] = useState('');
 
+  const showDriveFeedback = (type: 'success' | 'error', text: string) => {
+    setDriveNotice({ type, text });
+    setTimeout(() => setDriveNotice(null), 5500);
+  };
+
+  const fetchDriveBackupList = async () => {
+    const token = await getDriveAccessToken();
+    if (!token) {
+      setNeedsDriveAuth(true);
+      return;
+    }
+    setIsDriveLoading(true);
+    try {
+      const files = await listSchoolBackupFiles();
+      setDriveFiles(files);
+    } catch (err: any) {
+      showDriveFeedback('error', err.message || 'Unable to load Google Drive backup files.');
+    } finally {
+      setIsDriveLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const unsubCloud = cloudLicensingDb.subscribe(() => {
+      const latestLic = db.getLicense();
+      setLicense(latestLic);
+      setLastLiveSyncTime(
+        cloudLicensingDb.getLastSyncTimestamp() || new Date().toLocaleTimeString('en-IN')
+      );
+    });
+
+    const unsubDrive = initDriveAuth(
+      (user) => {
+        setNeedsDriveAuth(false);
+        setDriveUserEmail(user.email || '');
+        setDriveUserName(user.displayName || 'Authorized School Admin');
+        void fetchDriveBackupList();
+      },
+      () => {
+        setNeedsDriveAuth(true);
+        setDriveUserEmail('');
+        setDriveUserName('');
+        setDriveFiles([]);
+      }
+    );
+
+    return () => {
+      unsubCloud();
+      unsubDrive();
+    };
+  }, []);
+
+  const handleGoogleDriveSignIn = async () => {
+    setIsDriveSigningIn(true);
+    try {
+      const result = await connectGoogleDrive();
+      if (result) {
+        setNeedsDriveAuth(false);
+        setDriveUserEmail(result.user.email || '');
+        setDriveUserName(result.user.displayName || 'Authorized School Admin');
+        showDriveFeedback(
+          'success',
+          `Connected to Google Drive as ${result.user.email || result.user.displayName}.`
+        );
+        await fetchDriveBackupList();
+      }
+    } catch (err: any) {
+      showDriveFeedback('error', err.message || 'Google Drive sign-in was cancelled or failed.');
+    } finally {
+      setIsDriveSigningIn(false);
+    }
+  };
+
+  const handleGoogleDriveDisconnect = async () => {
+    await disconnectGoogleDrive();
+    setNeedsDriveAuth(true);
+    setDriveUserEmail('');
+    setDriveUserName('');
+    setDriveFiles([]);
+    showDriveFeedback('success', 'Disconnected Google Drive session from this workstation.');
+  };
+
+  const handleConfirmUploadToDrive = async () => {
+    setShowConfirmDriveUploadModal(false);
+    const token = await getDriveAccessToken();
+    if (!token) {
+      setNeedsDriveAuth(true);
+      showDriveFeedback('error', 'Please sign in with Google before uploading a backup.');
+      return;
+    }
+
+    setIsDriveLoading(true);
+    try {
+      const { filename, jsonString, record } = db.buildSnapshotPayload();
+      const uploaded = await uploadSchoolBackupToDrive(filename, jsonString);
+      setSettings(db.getSettings());
+      await fetchDriveBackupList();
+      showDriveFeedback(
+        'success',
+        `Uploaded backup "${uploaded.name}" (${record.sizeKb} KB, ${record.recordCount} records) to Google Drive.`
+      );
+    } catch (err: any) {
+      showDriveFeedback('error', err.message || 'Failed to upload school backup to Google Drive.');
+    } finally {
+      setIsDriveLoading(false);
+    }
+  };
+
+  const handleConfirmRestoreFromDrive = async () => {
+    if (!driveFileToRestore) return;
+    const targetFile = driveFileToRestore;
+    setDriveFileToRestore(null);
+
+    const token = await getDriveAccessToken();
+    if (!token) {
+      setNeedsDriveAuth(true);
+      showDriveFeedback('error', 'Please sign in with Google before restoring from Google Drive.');
+      return;
+    }
+
+    setIsDriveLoading(true);
+    try {
+      const jsonContent = await downloadSchoolBackupFromDrive(targetFile.id);
+      db.restoreFromSnapshotJson(jsonContent);
+      setSettings(db.getSettings());
+      setLicense(db.getLicense());
+      showDriveFeedback(
+        'success',
+        `School database restored successfully from Google Drive file "${targetFile.name}".`
+      );
+    } catch (err: any) {
+      showDriveFeedback('error', err.message || 'Failed to restore backup from Google Drive.');
+    } finally {
+      setIsDriveLoading(false);
+    }
+  };
+
+  const handleConfirmDeleteFromDrive = async () => {
+    if (!driveFileToDelete) return;
+    const targetFile = driveFileToDelete;
+    setDriveFileToDelete(null);
+
+    const token = await getDriveAccessToken();
+    if (!token) {
+      setNeedsDriveAuth(true);
+      showDriveFeedback('error', 'Please sign in with Google first.');
+      return;
+    }
+
+    setIsDriveLoading(true);
+    try {
+      await deleteSchoolBackupFromDrive(targetFile.id);
+      await fetchDriveBackupList();
+      showDriveFeedback(
+        'success',
+        `Deleted backup file "${targetFile.name}" from Google Drive.`
+      );
+    } catch (err: any) {
+      showDriveFeedback('error', err.message || 'Failed to delete file from Google Drive.');
+    } finally {
+      setIsDriveLoading(false);
+    }
+  };
+
+  const showLicenseFeedback = (type: 'success' | 'error', text: string) => {
+    setLicenseBanner({ type, text });
+    setTimeout(() => setLicenseBanner(null), 5000);
+  };
+
   const daysRemaining = db.getDaysRemaining();
   const isExpired = daysRemaining < 0;
   const isPerpetual = license.validUntil.startsWith('209') || license.validUntil.startsWith('210');
+  const enrolledStudentCount = db.getAllStudents().length;
 
   const logoInputRef = useRef<HTMLInputElement>(null);
   const sealInputRef = useRef<HTMLInputElement>(null);
   const principalSigInputRef = useRef<HTMLInputElement>(null);
   const accountantSigInputRef = useRef<HTMLInputElement>(null);
+
+  // School License Key Activation Handler (Reveals Plan Details & Validity upon activation)
+  const handleActivatePlanKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanKey = serialKeyInput.trim().toUpperCase();
+    if (!cleanKey) {
+      showLicenseFeedback('error', 'Please enter your school activation license key.');
+      return;
+    }
+
+    // Check if the entered key matches a key provisioned for this school from the remote licensing domain
+    const matchedIssued = db
+      .getIssuedLicenses()
+      .find((item) => item.licenseKey.toUpperCase() === cleanKey);
+
+    if (matchedIssued) {
+      db.applyIssuedLicenseToCurrentSchool(matchedIssued.licenseKey);
+      const updated = db.getLicense();
+      setLicense(updated);
+      setIsPlanKeyActivated(true);
+      localStorage.setItem(PLAN_KEY_ACTIVATED_STORAGE_KEY, 'true');
+      setSerialKeyInput('');
+      setLastLiveSyncTime(new Date().toLocaleTimeString('en-IN'));
+      void cloudLicensingDb.syncCurrentWorkstationToCloud();
+      showLicenseFeedback(
+        'success',
+        `Plan key ${matchedIssued.licenseKey} activated successfully. School plan details and validity are now active.`
+      );
+      return;
+    }
+
+    // Otherwise validate and activate standard school serial key format
+    const res = db.activateEnterpriseLicense(cleanKey, settings.schoolName || license.organizationName);
+    if (res.success) {
+      const updated = db.getLicense();
+      setLicense(updated);
+      setIsPlanKeyActivated(true);
+      localStorage.setItem(PLAN_KEY_ACTIVATED_STORAGE_KEY, 'true');
+      setSerialKeyInput('');
+      setLastLiveSyncTime(new Date().toLocaleTimeString('en-IN'));
+      void cloudLicensingDb.syncCurrentWorkstationToCloud();
+      showLicenseFeedback(
+        'success',
+        `Plan key ${updated.licenseKey} activated successfully. School plan details and validity are now active.`
+      );
+    } else {
+      showLicenseFeedback('error', res.message);
+    }
+  };
 
   const handleFileUpload = async (
     file: File | undefined,
@@ -156,6 +421,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenVendorPortal }
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     db.saveSettings(settings);
+    void cloudLicensingDb.syncCurrentWorkstationToCloud();
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 3000);
   };
@@ -166,13 +432,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenVendorPortal }
       <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-lg font-black text-slate-900 tracking-tight flex items-center gap-2">
-            <span>School Profile & Institutional Configuration</span>
+            <span>School Settings & Institutional Profile</span>
             <span className="text-xs bg-slate-100 font-mono text-slate-600 px-2 py-0.5 rounded border border-slate-200">
-              Offline Desktop Setup
+              {settings.affiliationNo}
             </span>
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Configure school particulars, receipt printing hardware, and academic year settings
+            Manage your school details, license key activation, receipt printing hardware, and fee categories
           </p>
         </div>
 
@@ -181,91 +447,498 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenVendorPortal }
           className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
         >
           <Save className="w-4 h-4" />
-          <span>SAVE ALL CONFIGURATION</span>
+          <span>SAVE SCHOOL SETTINGS</span>
         </button>
       </div>
 
       {savedNotice && (
         <div className="p-3 bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs rounded-lg flex items-center gap-2 font-medium">
           <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          <span>Settings successfully updated across receipts, print templates, and ledgers.</span>
+          <span>School details and configuration saved successfully.</span>
         </div>
       )}
 
-      {/* Enterprise License & Validity Status Card */}
-      <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between border-b border-slate-100 pb-2.5 gap-2">
+      {licenseBanner && (
+        <div
+          className={`p-3 rounded-lg border text-xs font-bold flex items-center gap-2 ${
+            licenseBanner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+              : 'bg-red-50 border-red-300 text-red-900'
+          }`}
+        >
+          {licenseBanner.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+          )}
+          <span>{licenseBanner.text}</span>
+        </div>
+      )}
+
+      {/* Own School Overview & Plan License Key Activation Section */}
+      <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between border-b border-slate-200 pb-3 gap-3">
           <div>
-            <h2 className="font-bold text-slate-900 flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-purple-600" />
-              <span>Enterprise Software License & Validity</span>
-            </h2>
+            <div className="flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-blue-600" />
+              <h2 className="font-black text-slate-900 text-sm">
+                School License Key Activation
+              </h2>
+            </div>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Current software validity status, trial mode period, and commercial activation credentials
+              Enter your school’s issued plan license key below to activate and view your subscribed plan details and validity
             </p>
           </div>
 
           <div className="flex items-center gap-2">
-            {isExpired ? (
-              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800 border border-red-300 flex items-center gap-1.5">
-                <ShieldAlert className="w-3.5 h-3.5 text-red-600" />
-                <span>Expired</span>
+            <span className="px-2.5 py-1 rounded text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1.5">
+              <Radio className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
+              <span>Live Status Connected · Synced {lastLiveSyncTime}</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Own School Details Summary Card */}
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block">Institution Name</span>
+            <span className="font-bold text-slate-900 text-xs mt-0.5 block truncate">
+              {settings.schoolName}
+            </span>
+            <span className="text-[10px] text-slate-500 truncate block">{settings.schoolNameAssamese}</span>
+          </div>
+
+          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block">Affiliation / School Code</span>
+            <span className="font-bold text-slate-900 text-xs mt-0.5 block font-mono">
+              {settings.affiliationNo}
+            </span>
+            <span className="text-[10px] text-slate-500">Academic Session: {settings.academicYear}</span>
+          </div>
+
+          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block">Principal & Administration</span>
+            <span className="font-bold text-slate-900 text-xs mt-0.5 block truncate">
+              {settings.principalName}
+            </span>
+            <span className="text-[10px] text-slate-500 truncate block">{settings.email}</span>
+          </div>
+
+          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+            <span className="text-[10px] uppercase font-bold text-slate-400 block">Contact & Address</span>
+            <span className="font-bold text-slate-900 text-xs mt-0.5 block font-mono">
+              {settings.phone}
+            </span>
+            <span className="text-[10px] text-slate-500 truncate block">{settings.address}</span>
+          </div>
+        </div>
+
+        {/* License Key Activation Input Field */}
+        <form onSubmit={handleActivatePlanKey} className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+          <label className="block font-bold text-slate-800">
+            Activation License Key
+          </label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={serialKeyInput}
+              onChange={(e) => setSerialKeyInput(e.target.value.toUpperCase())}
+              placeholder="Enter your school plan license key (e.g. SRA-ENT-2026-PAHS-9921-X8B2)"
+              className="flex-1 border border-slate-300 rounded-lg px-3.5 py-2.5 font-mono font-bold text-slate-900 bg-white focus:outline-none focus:border-blue-600"
+            />
+            <button
+              type="submit"
+              className="px-5 py-2.5 bg-blue-700 hover:bg-blue-600 text-white font-bold rounded-lg text-xs transition-colors shrink-0 flex items-center justify-center gap-1.5 shadow-2xs"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>Activate Plan Key</span>
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <p className="text-[11px] text-slate-500">
+              Enter the activation license key issued to your school. Plan details and validity will appear automatically once your key is activated.
+            </p>
+            <div className="flex items-center gap-2 text-[11px]">
+              <span className="font-semibold text-slate-700">
+                Call Customer Care or WhatsApp: <strong className="font-mono text-emerald-700">+91 7578003487</strong>
               </span>
-            ) : isPerpetual ? (
-              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-purple-100 text-purple-800 border border-purple-300 flex items-center gap-1.5">
-                <Award className="w-3.5 h-3.5 text-purple-600" />
-                <span>Lifetime Perpetual</span>
-              </span>
-            ) : license.isTrial ? (
-              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1.5">
+              <a
+                href="tel:+917578003487"
+                className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-white font-bold text-[10px]"
+              >
+                Call
+              </a>
+              <a
+                href="https://wa.me/917578003487"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px]"
+              >
+                WhatsApp
+              </a>
+            </div>
+          </div>
+        </form>
+
+        {/* Plan Details and Validity — Shown ONLY After Activating a Plan Key */}
+        {isPlanKeyActivated && (
+          <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/80 pb-2.5">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <span className="font-black text-slate-900 text-xs uppercase tracking-wide">
+                  Activated School Plan Details & Validity
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {isExpired ? (
+                  <span className="px-2.5 py-0.5 rounded text-[11px] font-bold bg-red-100 text-red-800 border border-red-300 flex items-center gap-1">
+                    <ShieldAlert className="w-3.5 h-3.5 text-red-600" />
+                    <span>Expired</span>
+                  </span>
+                ) : isPerpetual ? (
+                  <span className="px-2.5 py-0.5 rounded text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-300 flex items-center gap-1">
+                    <Award className="w-3.5 h-3.5 text-purple-600" />
+                    <span>Lifetime Perpetual Plan</span>
+                  </span>
+                ) : license.isTrial ? (
+                  <span className="px-2.5 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Trial Plan Active ({daysRemaining} Days Left)</span>
+                  </span>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Active Plan ({daysRemaining} Days Remaining)</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="p-3 bg-white rounded-lg border border-emerald-200">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Activated Plan Tier</span>
+                <span className="font-black text-slate-900 text-xs mt-0.5 block uppercase">
+                  {license.tier} PLAN
+                </span>
+                <span className="text-[10px] text-slate-500">
+                  {license.isTrial ? 'Evaluation Edition' : 'Authorized Institutional Plan'}
+                </span>
+              </div>
+
+              <div className="p-3 bg-white rounded-lg border border-emerald-200">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Plan Validity Until</span>
+                <span className="font-bold text-slate-900 text-xs mt-0.5 block font-mono">
+                  {isPerpetual ? 'Perpetual (No Expiry)' : license.validUntil}
+                </span>
+                <span className={`text-[10px] font-mono font-bold ${isExpired ? 'text-red-600' : 'text-emerald-700'}`}>
+                  {isPerpetual
+                    ? 'Lifetime Validity'
+                    : isExpired
+                    ? `Expired ${Math.abs(daysRemaining)} days ago`
+                    : `${daysRemaining} Days Remaining`}
+                </span>
+              </div>
+
+              <div className="p-3 bg-white rounded-lg border border-emerald-200">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Student Capacity Quota</span>
+                <span className="font-bold text-slate-900 text-xs mt-0.5 block font-mono">
+                  {enrolledStudentCount} / {license.maxStudents.toLocaleString()} Students
+                </span>
+                <span className="text-[10px] text-slate-500">
+                  Issued Date: {license.issuedDate}
+                </span>
+              </div>
+
+              <div className="p-3 bg-white rounded-lg border border-emerald-200">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Activated License Key</span>
+                <span className="font-bold text-slate-900 text-xs mt-0.5 block font-mono truncate">
+                  {license.licenseKey}
+                </span>
+                <span className="text-[10px] font-mono text-slate-500 truncate block">
+                  Workstation ID: {license.hardwareFingerprint}
+                </span>
+              </div>
+            </div>
+
+            {/* Read-only Activated Plan Modules */}
+            <div className="pt-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                Modules Included in Activated Plan:
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(
+                  [
+                    { key: 'feeCollection', label: 'Fee Collection Desk' },
+                    { key: 'barcodeIdCards', label: 'Barcode & QR ID Cards' },
+                    { key: 'whatsappAlerts', label: 'WhatsApp Due Alerts' },
+                    { key: 'financialReports', label: 'Financial Analytics' },
+                    { key: 'cloudBackup', label: 'Snapshot & Cloud Backup' },
+                    { key: 'auditLogs', label: 'Financial Audit Trail' },
+                    { key: 'multiUserAccess', label: 'Multi-Staff RBAC' },
+                    { key: 'unlimitedStudents', label: '10,000+ Student Quota' }
+                  ] as { key: keyof LicenseFeatures; label: string }[]
+                ).map((feat) => {
+                  const enabled = license.features[feat.key];
+                  return (
+                    <div
+                      key={feat.key}
+                      className={`px-2.5 py-2 rounded-lg border flex items-center justify-between ${
+                        enabled
+                          ? 'bg-white border-emerald-200 text-slate-800'
+                          : 'bg-slate-100/70 border-slate-200 text-slate-400'
+                      }`}
+                    >
+                      <span className="font-semibold text-[11px] truncate pr-2">{feat.label}</span>
+                      <span
+                        className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                          enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {enabled ? 'ACTIVE' : 'LOCKED'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Google Drive Cloud Backup & Connection Section */}
+      <div className="bg-white rounded-xl p-5 border border-slate-200 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between border-b border-slate-200 pb-3 gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Cloud className="w-4 h-4 text-blue-600" />
+              <h2 className="font-black text-slate-900 text-sm">
+                Google Drive Connection & Cloud Backup Sync
+              </h2>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Connect your school’s Google account to store, manage, and restore school database backup files directly in Google Drive
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {needsDriveAuth ? (
+              <span className="px-2.5 py-1 rounded text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-amber-600" />
-                <span>Trial Mode ({daysRemaining}d left)</span>
+                <span>Google Drive Disconnected</span>
               </span>
             ) : (
-              <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Commercial Active ({daysRemaining}d left)</span>
+              <span className="px-2.5 py-1 rounded text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Connected: {driveUserEmail || driveUserName}</span>
               </span>
             )}
+          </div>
+        </div>
+
+        {driveNotice && (
+          <div
+            className={`p-3 rounded-lg border text-xs font-bold flex items-center justify-between gap-2 ${
+              driveNotice.type === 'success'
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                : 'bg-red-50 border-red-300 text-red-900'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              {driveNotice.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+              )}
+              <span>{driveNotice.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDriveNotice(null)}
+              className="text-slate-400 hover:text-slate-700"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {needsDriveAuth ? (
+          <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
+            <div className="space-y-1 max-w-xl">
+              <div className="font-bold text-slate-900 text-sm">
+                Connect Google Drive for Off-Site School Database Backups
+              </div>
+              <p className="text-slate-600 leading-relaxed">
+                Sign in with your school’s official Google account to upload encrypted JSON snapshots of your students, fee collections, and receipts to Google Drive. SchoolDesk only accesses backup files created by this app.
+              </p>
+            </div>
 
             <button
               type="button"
-              onClick={() => setShowLicenseModal(true)}
-              className="px-3 py-1.5 bg-blue-700 hover:bg-blue-600 text-white font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5 shadow-2xs"
+              disabled={isDriveSigningIn}
+              onClick={handleGoogleDriveSignIn}
+              className="gsi-material-button inline-flex items-center justify-center gap-3 px-4 py-2.5 bg-white hover:bg-slate-50 text-slate-800 font-semibold text-xs rounded-lg border border-slate-300 shadow-xs transition-all shrink-0 cursor-pointer disabled:opacity-60"
             >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Activate / Renew License</span>
+              <div className="w-4 h-4 shrink-0">
+                <svg
+                  version="1.1"
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 48 48"
+                  className="w-full h-full block"
+                >
+                  <path
+                    fill="#EA4335"
+                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                  ></path>
+                  <path
+                    fill="#4285F4"
+                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                  ></path>
+                  <path
+                    fill="#FBBC05"
+                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                  ></path>
+                  <path
+                    fill="#34A853"
+                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                  ></path>
+                  <path fill="none" d="M0 0h48v48H0z"></path>
+                </svg>
+              </div>
+              <span className="gsi-material-button-contents">
+                {isDriveSigningIn ? 'Connecting Google Drive...' : 'Sign in with Google'}
+              </span>
             </button>
-            {onOpenVendorPortal && (
-              <button
-                type="button"
-                onClick={onOpenVendorPortal}
-                className="px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-white font-bold text-xs rounded-lg transition-colors flex items-center gap-1.5 shadow-2xs"
-              >
-                <span>Vendor Portal</span>
-              </button>
-            )}
           </div>
-        </div>
+        ) : (
+          <div className="space-y-4 text-xs">
+            {/* Connected Account Bar & Action Controls */}
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="font-bold text-slate-900">
+                  Google Drive Account: <span className="text-blue-700">{driveUserName}</span>
+                </div>
+                <div className="text-[11px] text-slate-500 font-mono">
+                  {driveUserEmail} · Last local snapshot: {settings.lastBackupTimestamp || 'None'}
+                </div>
+              </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
-          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Organization</span>
-            <span className="font-bold text-slate-800 text-xs mt-0.5 block truncate">{license.organizationName}</span>
-          </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isDriveLoading}
+                  onClick={() => setShowConfirmDriveUploadModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-700 hover:bg-blue-600 text-white font-bold rounded-lg transition-colors disabled:opacity-60"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{isDriveLoading ? 'Syncing...' : 'Upload School Backup to Google Drive'}</span>
+                </button>
 
-          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Current Expiration</span>
-            <span className="font-bold text-slate-800 text-xs mt-0.5 block font-mono">
-              {isPerpetual ? 'Perpetual (No Expiry)' : license.validUntil}
-            </span>
-          </div>
+                <button
+                  type="button"
+                  disabled={isDriveLoading}
+                  onClick={fetchDriveBackupList}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 font-semibold rounded-lg border border-slate-300 transition-colors disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isDriveLoading ? 'animate-spin' : ''}`} />
+                  <span>Refresh Drive Files</span>
+                </button>
 
-          <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Serial Key</span>
-            <span className="font-bold text-slate-800 text-xs mt-0.5 block font-mono truncate">{license.licenseKey}</span>
+                <button
+                  type="button"
+                  onClick={handleGoogleDriveDisconnect}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-red-50 text-red-600 font-semibold rounded-lg border border-red-200 transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Disconnect</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Google Drive Backups Table */}
+            <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-4 py-2.5 bg-slate-100 border-b border-slate-200 flex items-center justify-between">
+                <span className="font-bold text-slate-800">
+                  SchoolDesk Backups Stored in Google Drive ({driveFiles.length})
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Scope: App-created backup snapshots only
+                </span>
+              </div>
+
+              {driveFiles.length === 0 ? (
+                <div className="p-6 text-center text-slate-500">
+                  No SchoolDesk backup files found in your connected Google Drive yet. Click{' '}
+                  <strong>Upload School Backup to Google Drive</strong> above to save your first cloud snapshot.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-4">Backup Filename</th>
+                        <th className="py-2.5 px-4">Modified Date</th>
+                        <th className="py-2.5 px-4">Size</th>
+                        <th className="py-2.5 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {driveFiles.map((file) => (
+                        <tr key={file.id} className="hover:bg-slate-50">
+                          <td className="py-2.5 px-4 font-mono font-bold text-slate-900">
+                            {file.name}
+                          </td>
+                          <td className="py-2.5 px-4 text-slate-600 font-mono text-[11px]">
+                            {file.modifiedTime
+                              ? new Date(file.modifiedTime).toLocaleString('en-IN')
+                              : '—'}
+                          </td>
+                          <td className="py-2.5 px-4 text-slate-600 font-mono text-[11px]">
+                            {file.size ? `${Math.max(1, Math.round(Number(file.size) / 1024))} KB` : '—'}
+                          </td>
+                          <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {file.webViewLink && (
+                                <a
+                                  href={file.webViewLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-700 rounded border border-slate-300 font-semibold text-[11px]"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  <span>View</span>
+                                </a>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => setDriveFileToRestore(file)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded border border-emerald-300 font-semibold text-[11px]"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>Restore</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setDriveFileToDelete(file)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-red-50 text-red-600 rounded border border-red-200 font-semibold text-[11px]"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
@@ -1142,13 +1815,132 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onOpenVendorPortal }
         </div>
       )}
 
-      {/* School License Activation Modal */}
-      {showLicenseModal && (
-        <SchoolLicenseActivationModal
-          onClose={() => setShowLicenseModal(false)}
-          onOpenVendorPortal={onOpenVendorPortal}
-          onLicenseUpdated={(updated) => setLicense(updated)}
-        />
+      {/* Explicit User Confirmation Modal: Upload New Backup to Google Drive */}
+      {showConfirmDriveUploadModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
+                <Cloud className="w-4 h-4 text-blue-600" />
+                <span>Upload Database Backup to Google Drive?</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowConfirmDriveUploadModal(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-slate-600 leading-relaxed">
+              This will create a new JSON backup snapshot of <strong>{settings.schoolName}</strong> ({enrolledStudentCount} students, fee structures, receipts, and ledger records) and upload it to your connected Google Drive account (<strong>{driveUserEmail || driveUserName}</strong>).
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setShowConfirmDriveUploadModal(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmUploadToDrive}
+                className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-600 text-white font-bold"
+              >
+                Confirm & Upload to Google Drive
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Explicit User Confirmation Modal: Restore Database from Google Drive */}
+      {driveFileToRestore && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold text-emerald-800 text-sm">
+                <Download className="w-4 h-4 text-emerald-600" />
+                <span>Restore School Database from Google Drive?</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDriveFileToRestore(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-slate-600 leading-relaxed">
+              Are you sure you want to restore your local school database from the Google Drive backup file{' '}
+              <strong className="font-mono text-slate-900">{driveFileToRestore.name}</strong>? This will replace current workstation student, receipt, and ledger records with the snapshot data.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setDriveFileToRestore(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmRestoreFromDrive}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+              >
+                Confirm Restore Database
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Explicit User Confirmation Modal: Delete Backup File from Google Drive */}
+      {driveFileToDelete && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold text-red-600 text-sm">
+                <Trash2 className="w-4 h-4 text-red-600" />
+                <span>Delete Backup File from Google Drive?</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDriveFileToDelete(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-slate-600 leading-relaxed">
+              Are you sure you want to permanently delete{' '}
+              <strong className="font-mono text-slate-900">{driveFileToDelete.name}</strong> from your Google Drive account? This action cannot be undone.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setDriveFileToDelete(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteFromDrive}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold"
+              >
+                Confirm Delete from Google Drive
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

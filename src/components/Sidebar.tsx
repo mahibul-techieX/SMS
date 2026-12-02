@@ -23,7 +23,6 @@ interface SidebarProps {
   activeView: string;
   onNavigate: (view: string) => void;
   onOpenErrorModal: () => void;
-  onOpenEnterprisePortal?: () => void;
   isOpenMobile: boolean;
   onCloseMobile: () => void;
 }
@@ -134,12 +133,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: 'Settings',
       icon: Settings,
       allowed: isAdmin
-    },
-    {
-      id: 'enterprise',
-      label: 'Enterprise Admin',
-      icon: Shield,
-      allowed: activeUser.role === 'Enterprise Admin'
     }
   ];
 

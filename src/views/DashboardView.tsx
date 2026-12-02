@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Users,
   IndianRupee,
@@ -23,7 +23,8 @@ import {
   Layers,
   Sparkles,
   BarChart3,
-  Building2
+  Building2,
+  KeyRound
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -50,6 +51,55 @@ interface DashboardViewProps {
   onViewReceipt: (transaction: PaymentTransaction) => void;
 }
 
+function computeLicenseCountdown(validUntil: string): {
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  isExpired: boolean;
+  isLifetime: boolean;
+  formatted: string;
+} {
+  if (validUntil.startsWith('209') || validUntil.startsWith('210')) {
+    return {
+      days: 9999,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      isExpired: false,
+      isLifetime: true,
+      formatted: 'Lifetime Validity'
+    };
+  }
+  const target = new Date(`${validUntil}T23:59:59`).getTime();
+  const now = Date.now();
+  const diff = target - now;
+  if (Number.isNaN(target) || diff <= 0) {
+    return {
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      isExpired: true,
+      isLifetime: false,
+      formatted: '00d 00h 00m 00s (Expired)'
+    };
+  }
+  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+  const minutes = Math.floor((diff / (1000 * 60)) % 60);
+  const seconds = Math.floor((diff / 1000) % 60);
+  return {
+    days,
+    hours,
+    minutes,
+    seconds,
+    isExpired: false,
+    isLifetime: false,
+    formatted: `${String(days).padStart(2, '0')}d ${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}s`
+  };
+}
+
 export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onOpenAddStudent,
@@ -60,6 +110,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const allStudents = db.getAllStudents();
   const allTransactions = db.getAllTransactions();
   const license = db.getLicense();
+  const daysRemaining = db.getDaysRemaining();
+  const planDisplayName = license.isTrial || license.tier === 'trial' ? 'Trial' : 'Professional';
+
+  const [countdown, setCountdown] = useState(() => computeLicenseCountdown(license.validUntil));
+
+  useEffect(() => {
+    setCountdown(computeLicenseCountdown(license.validUntil));
+    const timer = setInterval(() => {
+      setCountdown(computeLicenseCountdown(db.getLicense().validUntil));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [license.validUntil]);
 
   // Interactive dashboard states
   const [chartMode, setChartMode] = useState<'class_matrix' | 'monthly_velocity'>('class_matrix');
@@ -165,9 +227,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/70">
       {/* ========================================================= */}
-      {/* 1. ACCOUNTANT & CASHIER DESK SECTION                      */}
+      {/* 1. ACCOUNTANT & CASHIER DESK SECTION + LICENSE KEY INFO   */}
       {/* ========================================================= */}
-      <section className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+      <section className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5">
           {/* Left: Accounts Desk Context & Terminal Status */}
           <div className="flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-700 to-indigo-900 text-white flex items-center justify-center shadow-xs shrink-0">
@@ -259,6 +322,69 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <kbd className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1 py-0.2 rounded border border-slate-200">F6</kbd>
             </button>
           </div>
+        </div>
+
+        {/* License Key Info Bar in Dashboard Header: Key, Plan Name (Professional or Trial), Valid Till, Countdown */}
+        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-slate-600">
+            <div className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+              <KeyRound className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>License Key:</span>
+              <span className="font-mono font-bold text-blue-800 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                {license.licenseKey}
+              </span>
+            </div>
+
+            <span className="hidden sm:inline text-slate-300" aria-hidden="true">|</span>
+
+            <div className="inline-flex items-center gap-1.5">
+              <span className="text-slate-500">Plan Name:</span>
+              <span
+                className={`font-bold px-2 py-0.5 rounded border ${
+                  planDisplayName === 'Professional'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+              >
+                {planDisplayName}
+              </span>
+            </div>
+
+            <span className="hidden sm:inline text-slate-300" aria-hidden="true">|</span>
+
+            <div className="inline-flex items-center gap-1.5">
+              <span className="text-slate-500">Valid Till:</span>
+              <span className="font-mono font-bold text-slate-900">
+                {license.validUntil}
+              </span>
+            </div>
+
+            <span className="hidden sm:inline text-slate-300" aria-hidden="true">|</span>
+
+            <div className="inline-flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span className="text-slate-500">Countdown:</span>
+              <span
+                className={`font-mono font-bold tabular-nums px-2 py-0.5 rounded border ${
+                  countdown.isExpired || daysRemaining <= 7
+                    ? 'bg-red-50 text-red-700 border-red-200'
+                    : 'bg-slate-900 text-amber-300 border-slate-800'
+                }`}
+              >
+                {countdown.formatted}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 font-bold text-xs transition-colors shrink-0"
+          >
+            <span>Manage License & Drive</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </section>
 
       {/* Financial Reminders for Accountant */}

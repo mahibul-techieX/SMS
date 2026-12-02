@@ -65,6 +65,20 @@ export interface SupportTicket {
   createdAt: string;
   resolvedAt?: string;
   assignedEngineer: string;
+  resolutionNotes?: string;
+}
+
+export interface VendorAuthorityCredentials {
+  vendorCompanyName: string;
+  vendorId: string;
+  vendorUsername: string;
+  masterPasskey: string;
+  emergencyBypassKey: string;
+  apiProvisioningToken: string;
+  supportHelpline: string;
+  supportEmail: string;
+  requireGateLogin: boolean;
+  lastUpdatedAt: string;
 }
 
 export interface User {
@@ -171,10 +185,8 @@ export function getSchoolInitials(schoolName: string): string {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
-  if (words.length === 0) return 'SCH';
-  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
+  if (words.length === 0) return 'S';
   return words
-    .slice(0, 3)
     .map((w) => w.charAt(0).toUpperCase())
     .join('');
 }

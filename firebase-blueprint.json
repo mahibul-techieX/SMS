@@ -1,0 +1,435 @@
+{
+  "entities": {
+    "IssuedSchoolLicense": {
+      "title": "IssuedSchoolLicense",
+      "description": "Official software license key record provisioned in the Enterprise Vendor & Licensing Hub for a connected client school.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique license document identifier",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "licenseKey": {
+          "type": "string",
+          "description": "Cryptographic serial key issued to the client school",
+          "minLength": 5,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolName": {
+          "type": "string",
+          "description": "Registered name of the client school institution",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "schoolCode": {
+          "type": "string",
+          "description": "Institutional affiliation or branch code",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "tier": {
+          "type": "string",
+          "description": "Subscribed software edition plan",
+          "enum": ["trial", "standard", "enterprise"],
+          "minLength": 5,
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "description": "Current operational status of the license key",
+          "enum": ["active", "trial", "expired", "suspended"],
+          "minLength": 5,
+          "maxLength": 32
+        },
+        "issuedAt": {
+          "type": "string",
+          "description": "ISO date string when the license was issued",
+          "minLength": 8,
+          "maxLength": 32
+        },
+        "validUntil": {
+          "type": "string",
+          "description": "ISO date string when the license validity expires",
+          "minLength": 8,
+          "maxLength": 32
+        },
+        "maxStudents": {
+          "type": "number",
+          "description": "Maximum allowed student enrollment quota"
+        },
+        "contactPerson": {
+          "type": "string",
+          "description": "Designated principal or administrative contact name",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "contactPhone": {
+          "type": "string",
+          "description": "Official school contact phone number",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "hardwareFingerprint": {
+          "type": "string",
+          "description": "Bound workstation hardware fingerprint ID",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "description": "Deployment notes and remarks",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "feeCollection": {
+          "type": "boolean",
+          "description": "Fee Collection Desk module entitlement"
+        },
+        "barcodeIdCards": {
+          "type": "boolean",
+          "description": "Barcode & QR ID Cards module entitlement"
+        },
+        "whatsappAlerts": {
+          "type": "boolean",
+          "description": "WhatsApp Due Alerts module entitlement"
+        },
+        "financialReports": {
+          "type": "boolean",
+          "description": "Financial Reports module entitlement"
+        },
+        "cloudBackup": {
+          "type": "boolean",
+          "description": "Cloud & Snapshot Backup module entitlement"
+        },
+        "auditLogs": {
+          "type": "boolean",
+          "description": "Financial Audit Trail module entitlement"
+        },
+        "multiUserAccess": {
+          "type": "boolean",
+          "description": "Multi-Staff Role-Based Access module entitlement"
+        },
+        "unlimitedStudents": {
+          "type": "boolean",
+          "description": "10,000+ Unlimited Student Quota entitlement"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the vendor/owner account",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last modification"
+        }
+      },
+      "required": [
+        "id",
+        "licenseKey",
+        "schoolName",
+        "schoolCode",
+        "tier",
+        "status",
+        "issuedAt",
+        "validUntil",
+        "maxStudents",
+        "contactPerson",
+        "contactPhone",
+        "hardwareFingerprint",
+        "notes",
+        "feeCollection",
+        "barcodeIdCards",
+        "whatsappAlerts",
+        "financialReports",
+        "cloudBackup",
+        "auditLogs",
+        "multiUserAccess",
+        "unlimitedStudents",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConnectedSchoolWorkstation": {
+      "title": "ConnectedSchoolWorkstation",
+      "description": "Live connected client school workstation record synchronized between School Settings and the Enterprise Vendor Hub.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique workstation identifier",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolName": {
+          "type": "string",
+          "description": "Institution name configured in School Settings",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "schoolCode": {
+          "type": "string",
+          "description": "School code configured in School Settings",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "activeLicenseKey": {
+          "type": "string",
+          "description": "Currently active license key on the school workstation",
+          "minLength": 5,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tier": {
+          "type": "string",
+          "description": "Active subscription plan tier",
+          "enum": ["trial", "standard", "enterprise"],
+          "minLength": 5,
+          "maxLength": 32
+        },
+        "validUntil": {
+          "type": "string",
+          "description": "Active validity expiry date (YYYY-MM-DD)",
+          "minLength": 8,
+          "maxLength": 32
+        },
+        "maxStudents": {
+          "type": "number",
+          "description": "Active student enrollment capacity cap"
+        },
+        "enrolledStudents": {
+          "type": "number",
+          "description": "Current enrolled student count on the workstation"
+        },
+        "hardwareFingerprint": {
+          "type": "string",
+          "description": "Workstation cryptographic hardware lock ID",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "feeCollection": {
+          "type": "boolean",
+          "description": "Active Fee Collection Desk module flag"
+        },
+        "barcodeIdCards": {
+          "type": "boolean",
+          "description": "Active Barcode ID Cards module flag"
+        },
+        "whatsappAlerts": {
+          "type": "boolean",
+          "description": "Active WhatsApp Due Alerts module flag"
+        },
+        "financialReports": {
+          "type": "boolean",
+          "description": "Active Financial Reports module flag"
+        },
+        "cloudBackup": {
+          "type": "boolean",
+          "description": "Active Cloud Backup module flag"
+        },
+        "auditLogs": {
+          "type": "boolean",
+          "description": "Active Audit Trail module flag"
+        },
+        "multiUserAccess": {
+          "type": "boolean",
+          "description": "Active Multi-User RBAC module flag"
+        },
+        "unlimitedStudents": {
+          "type": "boolean",
+          "description": "Active Unlimited Students module flag"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the synchronized workstation owner",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when workstation first connected"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest heartbeat/sync"
+        }
+      },
+      "required": [
+        "id",
+        "schoolName",
+        "schoolCode",
+        "activeLicenseKey",
+        "tier",
+        "validUntil",
+        "maxStudents",
+        "enrolledStudents",
+        "hardwareFingerprint",
+        "feeCollection",
+        "barcodeIdCards",
+        "whatsappAlerts",
+        "financialReports",
+        "cloudBackup",
+        "auditLogs",
+        "multiUserAccess",
+        "unlimitedStudents",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SupportTicketRecord": {
+      "title": "SupportTicketRecord",
+      "description": "Technical support or plan/validity upgrade request submitted by a connected school to the Enterprise Vendor Hub.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique ticket ID",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketNo": {
+          "type": "string",
+          "description": "Formatted ticket reference number",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolName": {
+          "type": "string",
+          "description": "Originating school name",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "contactPerson": {
+          "type": "string",
+          "description": "School staff contact name",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "description": "School contact phone number",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "category": {
+          "type": "string",
+          "description": "Support issue category",
+          "enum": [
+            "License Activation",
+            "Validity Extension",
+            "Database Corruption",
+            "Receipt Printing",
+            "Backup Recovery",
+            "Other"
+          ],
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "priority": {
+          "type": "string",
+          "description": "Urgency level",
+          "enum": ["Low", "Medium", "High", "Critical"],
+          "minLength": 3,
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "description": "Current resolution state",
+          "enum": ["Open", "In Progress", "Resolved", "Closed"],
+          "minLength": 4,
+          "maxLength": 32
+        },
+        "subject": {
+          "type": "string",
+          "description": "Brief summary of the request",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed issue or upgrade notes",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "assignedEngineer": {
+          "type": "string",
+          "description": "Assigned enterprise support engineer",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": [
+        "id",
+        "ticketNo",
+        "schoolName",
+        "contactPerson",
+        "phone",
+        "category",
+        "priority",
+        "status",
+        "subject",
+        "description",
+        "assignedEngineer",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/issued_licenses/{licenseId}": {
+      "schema": {
+        "$ref": "#/entities/IssuedSchoolLicense"
+      },
+      "description": "Cloud registry of issued school license keys and entitlements managed by the Enterprise Vendor Hub."
+    },
+    "/connected_schools/{schoolId}": {
+      "schema": {
+        "$ref": "#/entities/ConnectedSchoolWorkstation"
+      },
+      "description": "Real-time connected client school workstations and their synchronized plan, validity, capacity, and functional modules."
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": {
+        "$ref": "#/entities/SupportTicketRecord"
+      },
+      "description": "Cloud support and upgrade request queue connecting client schools with the Enterprise Vendor Hub."
+    }
+  }
+}

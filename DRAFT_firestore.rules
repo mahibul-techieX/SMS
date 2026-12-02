@@ -1,0 +1,383 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'infomi957@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'infomi957@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidIssuedLicense(data) {
+      return data.keys().hasAll([
+        'id',
+        'licenseKey',
+        'schoolName',
+        'schoolCode',
+        'tier',
+        'status',
+        'issuedAt',
+        'validUntil',
+        'maxStudents',
+        'contactPerson',
+        'contactPhone',
+        'hardwareFingerprint',
+        'notes',
+        'feeCollection',
+        'barcodeIdCards',
+        'whatsappAlerts',
+        'financialReports',
+        'cloudBackup',
+        'auditLogs',
+        'multiUserAccess',
+        'unlimitedStudents',
+        'ownerId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'licenseKey',
+        'schoolName',
+        'schoolCode',
+        'tier',
+        'status',
+        'issuedAt',
+        'validUntil',
+        'maxStudents',
+        'contactPerson',
+        'contactPhone',
+        'hardwareFingerprint',
+        'notes',
+        'feeCollection',
+        'barcodeIdCards',
+        'whatsappAlerts',
+        'financialReports',
+        'cloudBackup',
+        'auditLogs',
+        'multiUserAccess',
+        'unlimitedStudents',
+        'ownerId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.id is string && data.id.size() >= 1 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.licenseKey is string && data.licenseKey.size() >= 5 && data.licenseKey.size() <= 64 && data.licenseKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.schoolName is string && data.schoolName.size() >= 2 && data.schoolName.size() <= 200 &&
+      data.schoolCode is string && data.schoolCode.size() >= 1 && data.schoolCode.size() <= 64 &&
+      data.tier is string && data.tier.size() >= 5 && data.tier.size() <= 32 && (data.tier == 'trial' || data.tier == 'standard' || data.tier == 'enterprise') &&
+      data.status is string && data.status.size() >= 5 && data.status.size() <= 32 && (data.status == 'active' || data.status == 'trial' || data.status == 'expired' || data.status == 'suspended') &&
+      data.issuedAt is string && data.issuedAt.size() >= 8 && data.issuedAt.size() <= 32 &&
+      data.validUntil is string && data.validUntil.size() >= 8 && data.validUntil.size() <= 32 &&
+      data.maxStudents is int && data.maxStudents >= 10 && data.maxStudents <= 100000 &&
+      data.contactPerson is string && data.contactPerson.size() >= 1 && data.contactPerson.size() <= 120 &&
+      data.contactPhone is string && data.contactPhone.size() >= 1 && data.contactPhone.size() <= 40 &&
+      data.hardwareFingerprint is string && data.hardwareFingerprint.size() >= 1 && data.hardwareFingerprint.size() <= 80 &&
+      data.notes is string && data.notes.size() >= 0 && data.notes.size() <= 500 &&
+      data.feeCollection is bool &&
+      data.barcodeIdCards is bool &&
+      data.whatsappAlerts is bool &&
+      data.financialReports is bool &&
+      data.cloudBackup is bool &&
+      data.auditLogs is bool &&
+      data.multiUserAccess is bool &&
+      data.unlimitedStudents is bool &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidConnectedSchool(data) {
+      return data.keys().hasAll([
+        'id',
+        'schoolName',
+        'schoolCode',
+        'activeLicenseKey',
+        'tier',
+        'validUntil',
+        'maxStudents',
+        'enrolledStudents',
+        'hardwareFingerprint',
+        'feeCollection',
+        'barcodeIdCards',
+        'whatsappAlerts',
+        'financialReports',
+        'cloudBackup',
+        'auditLogs',
+        'multiUserAccess',
+        'unlimitedStudents',
+        'ownerId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'schoolName',
+        'schoolCode',
+        'activeLicenseKey',
+        'tier',
+        'validUntil',
+        'maxStudents',
+        'enrolledStudents',
+        'hardwareFingerprint',
+        'feeCollection',
+        'barcodeIdCards',
+        'whatsappAlerts',
+        'financialReports',
+        'cloudBackup',
+        'auditLogs',
+        'multiUserAccess',
+        'unlimitedStudents',
+        'ownerId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.id is string && data.id.size() >= 1 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.schoolName is string && data.schoolName.size() >= 2 && data.schoolName.size() <= 200 &&
+      data.schoolCode is string && data.schoolCode.size() >= 1 && data.schoolCode.size() <= 64 &&
+      data.activeLicenseKey is string && data.activeLicenseKey.size() >= 5 && data.activeLicenseKey.size() <= 64 && data.activeLicenseKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.tier is string && data.tier.size() >= 5 && data.tier.size() <= 32 && (data.tier == 'trial' || data.tier == 'standard' || data.tier == 'enterprise') &&
+      data.validUntil is string && data.validUntil.size() >= 8 && data.validUntil.size() <= 32 &&
+      data.maxStudents is int && data.maxStudents >= 10 && data.maxStudents <= 100000 &&
+      data.enrolledStudents is int && data.enrolledStudents >= 0 && data.enrolledStudents <= 100000 &&
+      data.hardwareFingerprint is string && data.hardwareFingerprint.size() >= 1 && data.hardwareFingerprint.size() <= 80 &&
+      data.feeCollection is bool &&
+      data.barcodeIdCards is bool &&
+      data.whatsappAlerts is bool &&
+      data.financialReports is bool &&
+      data.cloudBackup is bool &&
+      data.auditLogs is bool &&
+      data.multiUserAccess is bool &&
+      data.unlimitedStudents is bool &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+        'id',
+        'ticketNo',
+        'schoolName',
+        'contactPerson',
+        'phone',
+        'category',
+        'priority',
+        'status',
+        'subject',
+        'description',
+        'assignedEngineer',
+        'ownerId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'ticketNo',
+        'schoolName',
+        'contactPerson',
+        'phone',
+        'category',
+        'priority',
+        'status',
+        'subject',
+        'description',
+        'assignedEngineer',
+        'ownerId',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.id is string && data.id.size() >= 1 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.ticketNo is string && data.ticketNo.size() >= 3 && data.ticketNo.size() <= 64 && data.ticketNo.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.schoolName is string && data.schoolName.size() >= 2 && data.schoolName.size() <= 200 &&
+      data.contactPerson is string && data.contactPerson.size() >= 1 && data.contactPerson.size() <= 120 &&
+      data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 40 &&
+      data.category is string && data.category.size() >= 3 && data.category.size() <= 64 && (
+        data.category == 'License Activation' ||
+        data.category == 'Validity Extension' ||
+        data.category == 'Database Corruption' ||
+        data.category == 'Receipt Printing' ||
+        data.category == 'Backup Recovery' ||
+        data.category == 'Other'
+      ) &&
+      data.priority is string && data.priority.size() >= 3 && data.priority.size() <= 32 && (
+        data.priority == 'Low' ||
+        data.priority == 'Medium' ||
+        data.priority == 'High' ||
+        data.priority == 'Critical'
+      ) &&
+      data.status is string && data.status.size() >= 4 && data.status.size() <= 32 && (
+        data.status == 'Open' ||
+        data.status == 'In Progress' ||
+        data.status == 'Resolved' ||
+        data.status == 'Closed'
+      ) &&
+      data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 200 &&
+      data.description is string && data.description.size() >= 0 && data.description.size() <= 1000 &&
+      data.assignedEngineer is string && data.assignedEngineer.size() >= 1 && data.assignedEngineer.size() <= 120 &&
+      data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // 4. Admins Collection
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() && isValidId(adminId) && (request.auth.uid == adminId || isBootstrappedAdmin());
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // 5. Issued School Licenses Registry
+    match /issued_licenses/{licenseId} {
+      allow get: if isVerifiedUser() && isValidId(licenseId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(licenseId) &&
+        isValidIssuedLicense(incoming()) &&
+        incoming().id == licenseId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(licenseId) &&
+        isValidIssuedLicense(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().licenseKey == existing().licenseKey &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        (
+          // Action 1: Extend Validity or Change Status
+          incoming().diff(existing()).affectedKeys().hasOnly(['validUntil', 'status', 'updatedAt']) ||
+          // Action 2: Full Plan, Capacity & Entitlements Upgrade
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'schoolName',
+            'schoolCode',
+            'tier',
+            'status',
+            'validUntil',
+            'maxStudents',
+            'contactPerson',
+            'contactPhone',
+            'hardwareFingerprint',
+            'notes',
+            'feeCollection',
+            'barcodeIdCards',
+            'whatsappAlerts',
+            'financialReports',
+            'cloudBackup',
+            'auditLogs',
+            'multiUserAccess',
+            'unlimitedStudents',
+            'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(licenseId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 6. Connected Client School Workstations
+    match /connected_schools/{schoolId} {
+      allow get: if isVerifiedUser() && isValidId(schoolId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(schoolId) &&
+        isValidConnectedSchool(incoming()) &&
+        incoming().id == schoolId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(schoolId) &&
+        isValidConnectedSchool(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        (
+          // Action 1: Plan, Validity, Capacity & Module Sync
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'schoolName',
+            'schoolCode',
+            'activeLicenseKey',
+            'tier',
+            'validUntil',
+            'maxStudents',
+            'enrolledStudents',
+            'hardwareFingerprint',
+            'feeCollection',
+            'barcodeIdCards',
+            'whatsappAlerts',
+            'financialReports',
+            'cloudBackup',
+            'auditLogs',
+            'multiUserAccess',
+            'unlimitedStudents',
+            'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(schoolId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 7. Technical Support Desk Queue
+    match /support_tickets/{ticketId} {
+      allow get: if isVerifiedUser() && isValidId(ticketId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isVerifiedUser() &&
+        isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().id == ticketId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ticketNo == existing().ticketNo &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().status != 'Closed' || isAdmin()) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        (
+          // Action 1: Status or Assigned Engineer Update
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'assignedEngineer', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(ticketId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}

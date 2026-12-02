@@ -16,6 +16,7 @@ import {
   LicenseTier,
   IssuedSchoolLicense,
   SupportTicket,
+  VendorAuthorityCredentials,
   DailyAttendanceRecord,
   getSchoolInitials
 } from '../types';
@@ -33,6 +34,7 @@ const STORAGE_KEYS = {
   LICENSE: 'sra_enterprise_license_v1',
   ISSUED_LICENSES: 'sra_enterprise_issued_licenses_v1',
   SUPPORT_TICKETS: 'sra_enterprise_support_tickets_v1',
+  VENDOR_CREDENTIALS: 'sra_enterprise_vendor_credentials_v1',
   DELETED_STUDENTS: 'sra_deleted_students_v1',
   ATTENDANCE: 'sra_daily_attendance_v1'
 };
@@ -682,6 +684,18 @@ export class LocalLedgerDB {
   private license: EnterpriseLicense = INITIAL_LICENSE;
   private issuedLicenses: IssuedSchoolLicense[] = [];
   private supportTickets: SupportTicket[] = [];
+  private vendorCredentials: VendorAuthorityCredentials = {
+    vendorCompanyName: 'SRA Technologies Pvt Ltd',
+    vendorId: 'VND-AS-9821',
+    vendorUsername: 'enterprise',
+    masterPasskey: 'ENTERPRISE-2026',
+    emergencyBypassKey: 'SRA-EMERGENCY-2026',
+    apiProvisioningToken: 'SRA-PROV-KEY-8812-X9A4-2026',
+    supportHelpline: '+91 7578003487',
+    supportEmail: 'provisioning@schooldesk-enterprise.io',
+    requireGateLogin: false,
+    lastUpdatedAt: '2026-10-01 08:00:00'
+  };
   private deletedStudents: Student[] = [];
   private attendanceRecords: DailyAttendanceRecord[] = [];
 
@@ -698,6 +712,16 @@ export class LocalLedgerDB {
 
   private initialize() {
     try {
+      const storedVendorCreds = localStorage.getItem(STORAGE_KEYS.VENDOR_CREDENTIALS);
+      if (storedVendorCreds) {
+        this.vendorCredentials = {
+          ...this.vendorCredentials,
+          ...JSON.parse(storedVendorCreds)
+        };
+      } else {
+        localStorage.setItem(STORAGE_KEYS.VENDOR_CREDENTIALS, JSON.stringify(this.vendorCredentials));
+      }
+
       const storedSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
       if (storedSettings) {
         this.settings = JSON.parse(storedSettings);
@@ -1459,9 +1483,51 @@ export class LocalLedgerDB {
     return this.getDaysRemaining() >= 0;
   }
 
-  public validateEnterprisePasskey(passkey: string): boolean {
+  public getVendorCredentials(): VendorAuthorityCredentials {
+    return { ...this.vendorCredentials };
+  }
+
+  public updateVendorCredentials(updates: Partial<VendorAuthorityCredentials>): VendorAuthorityCredentials {
+    this.vendorCredentials = {
+      ...this.vendorCredentials,
+      ...updates,
+      lastUpdatedAt: new Date().toISOString().replace('T', ' ').substring(0, 19)
+    };
+    localStorage.setItem(STORAGE_KEYS.VENDOR_CREDENTIALS, JSON.stringify(this.vendorCredentials));
+    this.logAudit(
+      'Enterprise License',
+      `Updated Enterprise Vendor Authority credentials (${this.vendorCredentials.vendorCompanyName} · @${this.vendorCredentials.vendorUsername}).`
+    );
+    return { ...this.vendorCredentials };
+  }
+
+  public rotateVendorApiToken(): VendorAuthorityCredentials {
+    const seg1 = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const seg2 = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const newToken = `SRA-PROV-KEY-${seg1}-${seg2}-2026`;
+    return this.updateVendorCredentials({ apiProvisioningToken: newToken });
+  }
+
+  public validateEnterprisePasskey(passkey: string, username?: string): boolean {
     const key = passkey.trim();
+    const currentMaster = (this.vendorCredentials?.masterPasskey || 'ENTERPRISE-2026').trim();
+    const currentEmergency = (this.vendorCredentials?.emergencyBypassKey || 'SRA-EMERGENCY-2026').trim();
+    const currentUsername = (this.vendorCredentials?.vendorUsername || 'enterprise').trim().toLowerCase();
+
+    if (username && username.trim()) {
+      const cleanUser = username.trim().toLowerCase();
+      const validUser =
+        cleanUser === currentUsername ||
+        cleanUser === 'enterprise' ||
+        cleanUser === 'vendor' ||
+        cleanUser === 'admin' ||
+        cleanUser === this.vendorCredentials.vendorId.toLowerCase();
+      if (!validUser) return false;
+    }
+
     return (
+      key === currentMaster ||
+      key === currentEmergency ||
       key === 'ENTERPRISE-2026' ||
       key === 'admin123' ||
       key === 'admin' ||
@@ -1528,6 +1594,46 @@ export class LocalLedgerDB {
     return { ...lic };
   }
 
+  public reactivateIssuedLicense(id: string, days = 365): IssuedSchoolLicense | null {
+    const lic = this.issuedLicenses.find((l) => l.id === id);
+    if (!lic) return null;
+    const nextExpiry = new Date();
+    nextExpiry.setDate(nextExpiry.getDate() + days);
+    const validUntilStr = nextExpiry.toISOString().split('T')[0];
+
+    lic.validUntil = validUntilStr;
+    lic.status = lic.tier === 'trial' ? 'trial' : 'active';
+    localStorage.setItem(STORAGE_KEYS.ISSUED_LICENSES, JSON.stringify(this.issuedLicenses));
+    this.logAudit(
+      'Enterprise License',
+      `Vendor reactivated license ${lic.licenseKey} for ${lic.schoolName} (+${days} days, valid until ${validUntilStr}).`
+    );
+
+    if (this.license.licenseKey === lic.licenseKey) {
+      this.modifyValidity(validUntilStr, 'License reactivated from Enterprise Vendor Hub');
+    }
+    return { ...lic };
+  }
+
+  public resetIssuedLicenseHardwareLock(id: string): IssuedSchoolLicense | null {
+    const lic = this.issuedLicenses.find((l) => l.id === id);
+    if (!lic) return null;
+    const seg1 = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const seg2 = Math.random().toString(36).substring(2, 4).toUpperCase();
+    const newHw = `SRA-HW-AS-${seg1}-${seg2}`;
+    lic.hardwareFingerprint = newHw;
+    localStorage.setItem(STORAGE_KEYS.ISSUED_LICENSES, JSON.stringify(this.issuedLicenses));
+    this.logAudit(
+      'Enterprise License',
+      `Vendor unbound and rotated hardware fingerprint for ${lic.schoolName} (${lic.licenseKey}) to ${newHw}.`
+    );
+
+    if (this.license.licenseKey === lic.licenseKey) {
+      this.rotateHardwareFingerprint(newHw);
+    }
+    return { ...lic };
+  }
+
   public deleteIssuedLicense(id: string): boolean {
     const existing = this.issuedLicenses.find((l) => l.id === id);
     if (!existing) return false;
@@ -1549,7 +1655,7 @@ export class LocalLedgerDB {
     this.logAudit('Enterprise License', `Extended license ${key} for ${lic.schoolName} by ${days} days.`);
 
     if (this.license.licenseKey === key) {
-      this.grantTrialDays(days, `Synchronized extension from Enterprise Partner Portal`);
+      this.extendValidity(days, `Synchronized extension from Enterprise Partner Portal`);
     }
     return { ...lic };
   }
@@ -1708,11 +1814,13 @@ export class LocalLedgerDB {
 
   public generateNextStudentId(): string {
     const initials = getSchoolInitials(this.settings.schoolName);
+    const yearTwoDigit = String(new Date().getFullYear()).slice(-2);
+    const prefix = `${initials}${yearTwoDigit}`;
     const allIds = [...this.students, ...this.deletedStudents].map((s) => s.id.toUpperCase());
     let seq = this.students.length + this.deletedStudents.length + 1;
 
-    // Preserve numeric ordering if existing IDs already use the initials prefix
-    const prefixRegex = new RegExp(`^${initials}-(\\d+)$`);
+    // Preserve numeric ordering if existing IDs already use the school initials / year prefix
+    const prefixRegex = new RegExp(`^${initials}(?:${yearTwoDigit})?-?(\\d+)$`);
     allIds.forEach((idVal) => {
       const m = idVal.match(prefixRegex);
       if (m) {
@@ -1723,10 +1831,10 @@ export class LocalLedgerDB {
       }
     });
 
-    let candidate = `${initials}-${String(seq).padStart(5, '0')}`;
+    let candidate = `${prefix}${String(seq).padStart(4, '0')}`;
     while (allIds.includes(candidate.toUpperCase())) {
       seq += 1;
-      candidate = `${initials}-${String(seq).padStart(5, '0')}`;
+      candidate = `${prefix}${String(seq).padStart(4, '0')}`;
     }
     return candidate;
   }
@@ -2182,7 +2290,7 @@ export class LocalLedgerDB {
     return [...this.backups];
   }
 
-  public createBackupNow(): BackupRecord {
+  public buildSnapshotPayload(): { filename: string; jsonString: string; record: BackupRecord } {
     const now = new Date();
     const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
     const timeStr = String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0');
@@ -2212,7 +2320,10 @@ export class LocalLedgerDB {
     const record: BackupRecord = {
       id: `BKP-${Date.now()}`,
       filename,
-      timestamp: now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) + ' ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      timestamp:
+        now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) +
+        ' ' +
+        now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isoTimestamp: now.toISOString(),
       sizeKb,
       recordCount: this.students.length + this.transactions.length + this.ledger.length,
@@ -2228,6 +2339,12 @@ export class LocalLedgerDB {
       window.dispatchEvent(new CustomEvent('sra-backup-status-changed'));
     }
 
+    return { filename, jsonString, record };
+  }
+
+  public createBackupNow(): BackupRecord {
+    const { filename, jsonString, record } = this.buildSnapshotPayload();
+
     // Trigger download
     const blob = new Blob([jsonString], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -2239,7 +2356,7 @@ export class LocalLedgerDB {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    this.logAudit('Backup', `Created snapshot backup ${filename} (${sizeKb} KB, ${record.recordCount} records).`);
+    this.logAudit('Backup', `Created snapshot backup ${filename} (${record.sizeKb} KB, ${record.recordCount} records).`);
     return record;
   }
 

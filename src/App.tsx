@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { db } from './services/db';
-import { Student, PaymentTransaction, User } from './types';
+import { Student, PaymentTransaction } from './types';
 import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
 import { LoginModal } from './components/LoginModal';
@@ -23,15 +23,28 @@ import { BackupRestoreView } from './views/BackupRestoreView';
 import { SettingsView } from './views/SettingsView';
 import { AttendanceView } from './views/AttendanceView';
 import { RecycleBinView } from './views/RecycleBinView';
-import { EnterpriseLicenseView } from './views/EnterpriseLicenseView';
 import { ErrorDemoModal } from './views/ErrorDemoModal';
-import { EnterpriseLicenseModal } from './components/EnterpriseLicenseModal';
 import { EnterprisePartnerPortal } from './views/EnterprisePartnerPortal';
 import { SchoolLicenseActivationModal } from './components/SchoolLicenseActivationModal';
-import { KeyRound, Sparkles } from 'lucide-react';
 
 export default function App() {
-  const [portalMode, setPortalMode] = useState<'school' | 'enterprise_partner'>('school');
+  // Separate Vendor Portal Software Mode (Only accessible on vendor's PC via URL ?vendor=1 / #vendor or Ctrl+Shift+Alt+V)
+  const [portalMode, setPortalMode] = useState<'school' | 'enterprise_partner'>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (
+        params.get('vendor') === '1' ||
+        params.get('portal') === 'vendor' ||
+        window.location.hash === '#vendor' ||
+        localStorage.getItem('sra_vendor_pc_mode_v1') === 'true'
+      ) {
+        return 'enterprise_partner';
+      }
+    } catch {
+      // default to school workstation
+    }
+    return 'school';
+  });
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(true);
   const [activeView, setActiveView] = useState<string>('dashboard');
   const [selectedStudentId, setSelectedStudentId] = useState<string>('SRA26-001');
@@ -70,12 +83,14 @@ export default function App() {
             classNum: student?.classNum || 5,
             section: student?.section || 'A',
             academicYear: student?.academicYear || '2026-2027',
-            items: [{
-              feeCategory: 'Tuition Fee',
-              assignedAmount: Number(params.get('amount')),
-              amountPaid: Number(params.get('amount')),
-              remainingDue: 0
-            }],
+            items: [
+              {
+                feeCategory: 'Tuition Fee',
+                assignedAmount: Number(params.get('amount')),
+                amountPaid: Number(params.get('amount')),
+                remainingDue: 0
+              }
+            ],
             grossAmount: Number(params.get('amount')),
             discountAmount: 0,
             discountType: 'fixed',
@@ -97,10 +112,23 @@ export default function App() {
     }
   }, []);
 
-  // Global Keyboard Shortcuts (F1 - F9, ESC)
+  // Global Keyboard Shortcuts (F1 - F9, ESC, plus secret Vendor PC shortcut Ctrl+Shift+Alt+V)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // If user is typing in a text input or textarea, let some keys work, but handle Function keys
+      if (e.ctrlKey && e.shiftKey && e.altKey && (e.key === 'V' || e.key === 'v')) {
+        e.preventDefault();
+        setPortalMode((prev) => {
+          const next = prev === 'enterprise_partner' ? 'school' : 'enterprise_partner';
+          if (next === 'enterprise_partner') {
+            localStorage.setItem('sra_vendor_pc_mode_v1', 'true');
+          } else {
+            localStorage.removeItem('sra_vendor_pc_mode_v1');
+          }
+          return next;
+        });
+        return;
+      }
+
       switch (e.key) {
         case 'F1':
           e.preventDefault();
@@ -135,7 +163,6 @@ export default function App() {
           window.print();
           break;
         case 'Escape':
-          // Dismiss open modals
           if (showReceiptModal) setShowReceiptModal(false);
           else if (showAddStudentModal) setShowAddStudentModal(false);
           else if (showIDCardModal) setShowIDCardModal(false);
@@ -201,11 +228,14 @@ export default function App() {
     setShowIDCardModal(true);
   };
 
-  // Separate Independent Enterprise Partner & Support Portal
+  // Separate Independent Enterprise Partner & Support Portal (Dedicated Vendor PC Software)
   if (portalMode === 'enterprise_partner') {
     return (
       <EnterprisePartnerPortal
-        onReturnToSchool={() => setPortalMode('school')}
+        onReturnToSchool={() => {
+          localStorage.removeItem('sra_vendor_pc_mode_v1');
+          setPortalMode('school');
+        }}
       />
     );
   }
@@ -220,7 +250,6 @@ export default function App() {
         onOpenDueReport={() => setActiveView('dues')}
         onLogout={() => setIsLoggedIn(false)}
         onOpenLicenseModal={() => setShowLicenseModal(true)}
-        onOpenVendorPortal={() => setPortalMode('enterprise_partner')}
         onToggleSidebar={() => setIsSidebarOpenMobile((prev) => !prev)}
       />
 
@@ -230,7 +259,6 @@ export default function App() {
           activeView={activeView}
           onNavigate={handleNavigate}
           onOpenErrorModal={() => setShowErrorModal(true)}
-          onOpenEnterprisePortal={() => setPortalMode('enterprise_partner')}
           isOpenMobile={isSidebarOpenMobile}
           onCloseMobile={() => setIsSidebarOpenMobile(false)}
         />
@@ -338,7 +366,6 @@ export default function App() {
 
           {activeView === 'users' && (
             <UserManagementView
-              onOpenVendorPortal={() => setPortalMode('enterprise_partner')}
               onOpenLicenseModal={() => setShowLicenseModal(true)}
             />
           )}
@@ -347,18 +374,7 @@ export default function App() {
 
           {activeView === 'backup' && <BackupRestoreView />}
 
-          {activeView === 'settings' && (
-            <SettingsView
-              onOpenVendorPortal={() => setPortalMode('enterprise_partner')}
-            />
-          )}
-
-          {activeView === 'enterprise' && (
-            <EnterpriseLicenseView
-              onOpenVendorPortal={() => setPortalMode('enterprise_partner')}
-              onNavigate={handleNavigate}
-            />
-          )}
+          {activeView === 'settings' && <SettingsView />}
         </main>
       </div>
 
@@ -366,10 +382,6 @@ export default function App() {
       {!isLoggedIn && (
         <LoginModal
           onSuccess={() => setIsLoggedIn(true)}
-          onOpenVendorPortal={() => {
-            setIsLoggedIn(true);
-            setPortalMode('enterprise_partner');
-          }}
         />
       )}
 
@@ -406,10 +418,6 @@ export default function App() {
       {showLicenseModal && (
         <SchoolLicenseActivationModal
           onClose={() => setShowLicenseModal(false)}
-          onOpenVendorPortal={() => {
-            setShowLicenseModal(false);
-            setPortalMode('enterprise_partner');
-          }}
           onLicenseUpdated={() => {
             // Refreshes license
           }}

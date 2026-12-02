@@ -4,40 +4,28 @@ import {
   UserPlus,
   CheckCircle2,
   AlertCircle,
-  KeyRound,
-  Lock,
   Edit3,
   Trash2,
   Search,
   UserCheck,
   UserX,
-  RefreshCw,
   Sliders,
-  Layers,
-  Award,
-  Check,
   X,
-  ArrowUpRight,
-  HardDrive,
   History
 } from 'lucide-react';
 import { db } from '../services/db';
-import { User, Role, EnterpriseLicense, LicenseFeatures } from '../types';
+import { User, Role } from '../types';
 
 interface UserManagementViewProps {
   onOpenVendorPortal?: () => void;
   onOpenLicenseModal?: () => void;
 }
 
-type StaffTab = 'accounts' | 'enterprise' | 'permissions';
+type StaffTab = 'accounts' | 'permissions';
 
-export const UserManagementView: React.FC<UserManagementViewProps> = ({
-  onOpenVendorPortal,
-  onOpenLicenseModal
-}) => {
+export const UserManagementView: React.FC<UserManagementViewProps> = () => {
   const [users, setUsers] = useState<User[]>(db.getUsers());
   const [activeUser, setActiveUser] = useState<User>(db.getActiveUser());
-  const [license, setLicense] = useState<EnterpriseLicense>(db.getLicense());
   const [activeTab, setActiveTab] = useState<StaffTab>('accounts');
 
   // Search & filter state
@@ -70,22 +58,12 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
   const [userToResetPassword, setUserToResetPassword] = useState<User | null>(null);
   const [newPasswordInput, setNewPasswordInput] = useState('');
 
-  // Enterprise Admin Passkey Unlock for Plan & Function Upgrade
-  const [isVendorUnlocked, setIsVendorUnlocked] = useState<boolean>(
-    activeUser.role === 'Enterprise Admin'
-  );
-  const [vendorPasskeyInput, setVendorPasskeyInput] = useState('ENTERPRISE-2026');
-
   useEffect(() => {
     const refreshState = () => {
       const currUsers = db.getUsers();
       const currActive = db.getActiveUser();
       setUsers(currUsers);
       setActiveUser(currActive);
-      setLicense(db.getLicense());
-      if (currActive.role === 'Enterprise Admin') {
-        setIsVendorUnlocked(true);
-      }
     };
     window.addEventListener('schooldesk:user-changed', refreshState);
     return () => window.removeEventListener('schooldesk:user-changed', refreshState);
@@ -98,7 +76,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     }, 4500);
   };
 
-  const enterpriseAccount = users.find((u) => db.isEnterpriseAdminAccount(u)) || users[0];
   const schoolStaffUsers = users.filter((u) => !db.isEnterpriseAdminAccount(u));
 
   const filteredStaff = schoolStaffUsers.filter((u) => {
@@ -157,13 +134,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
   };
 
   const handleOpenEditModal = (user: User) => {
-    if (db.isEnterpriseAdminAccount(user)) {
-      showToast(
-        'error',
-        'Enterprise Administrator is a locked vendor account and cannot be modified by school staff.'
-      );
-      return;
-    }
     setEditingUser(user);
     setFormFullName(user.fullName);
     setFormUsername(user.username);
@@ -239,10 +209,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
   };
 
   const handleQuickRoleChange = (user: User, newRole: Role) => {
-    if (db.isEnterpriseAdminAccount(user)) {
-      showToast('error', 'Enterprise Administrator role is immutable.');
-      return;
-    }
     try {
       const defaultMaxDiscount =
         newRole === 'Administrator' ? 25000 : newRole === 'Accountant' ? 2500 : 0;
@@ -260,10 +226,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
   };
 
   const handleToggleActive = (user: User) => {
-    if (db.isEnterpriseAdminAccount(user)) {
-      showToast('error', 'Enterprise Administrator account cannot be suspended.');
-      return;
-    }
     try {
       const updated = db.toggleUserActive(user.id);
       setUsers(db.getUsers());
@@ -314,61 +276,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     }
   };
 
-  const handleUnlockVendorAuthority = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (db.validateEnterprisePasskey(vendorPasskeyInput)) {
-      setIsVendorUnlocked(true);
-      showToast(
-        'success',
-        'Enterprise Administrator authority verified. Software plan & function upgrades unlocked.'
-      );
-    } else {
-      showToast('error', 'Invalid Enterprise Master Passkey. Default vendor key: ENTERPRISE-2026');
-    }
-  };
-
-  const handleUpgradeSoftwarePlan = (
-    tier: 'trial' | 'standard' | 'enterprise',
-    maxStudents: number,
-    daysToAdd: number
-  ) => {
-    const baseDate = new Date();
-    baseDate.setDate(baseDate.getDate() + daysToAdd);
-    const validUntil = daysToAdd > 3000 ? '2099-12-31' : baseDate.toISOString().split('T')[0];
-
-    const updated = db.updateLicense({
-      tier,
-      isTrial: tier === 'trial',
-      maxStudents,
-      validUntil,
-      features: {
-        ...license.features,
-        unlimitedStudents: maxStudents >= 5000,
-        multiUserAccess: tier !== 'trial' || license.features.multiUserAccess
-      }
-    });
-    setLicense(updated);
-    showToast(
-      'success',
-      `Enterprise Admin upgraded software plan to ${tier.toUpperCase()} (${maxStudents.toLocaleString()} student capacity, valid until ${validUntil}).`
-    );
-  };
-
-  const handleToggleSoftwareFeature = (featureKey: keyof LicenseFeatures) => {
-    const updatedFeatures: LicenseFeatures = {
-      ...license.features,
-      [featureKey]: !license.features[featureKey]
-    };
-    const updated = db.updateLicense({
-      features: updatedFeatures
-    });
-    setLicense(updated);
-    showToast(
-      'success',
-      `Enterprise Admin ${updatedFeatures[featureKey] ? 'enabled' : 'disabled'} module: ${featureKey}.`
-    );
-  };
-
   // Count audit actions per user
   const auditLogs = db.getAuditLogs();
   const getUserActionCount = (u: User) => {
@@ -379,7 +286,10 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
     ).length;
   };
 
-  const daysRemaining = db.getDaysRemaining();
+  const totalStaffAuditEvents = schoolStaffUsers.reduce(
+    (sum, u) => sum + getUserActionCount(u),
+    0
+  );
 
   return (
     <div className="flex-1 overflow-y-auto p-5 bg-slate-100 space-y-5">
@@ -390,20 +300,11 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
             Staff & Roles Management
           </h1>
           <p className="text-xs text-slate-600 mt-0.5">
-            Manage school workstation accounts, role-based access control, and vendor-protected software plan upgrades
+            Manage school workstation accounts, staff permissions, and role-based financial operational limits
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('enterprise')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-            <span>Enterprise Plan & Function Upgrades</span>
-          </button>
-
           <button
             type="button"
             onClick={handleOpenAddModal}
@@ -479,16 +380,16 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-slate-900 text-white p-4 rounded-xl border border-slate-800 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-slate-400 font-semibold">
-            <span>Vendor Authority Account</span>
-            <Lock className="w-3.5 h-3.5 text-amber-400" />
+        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between text-xs text-slate-600 font-semibold">
+            <span>Staff Activity & Guardrails</span>
+            <History className="w-3.5 h-3.5 text-emerald-600" />
           </div>
-          <div className="text-base font-bold text-white mt-1 flex items-center gap-1.5">
-            <span>Enterprise Administrator</span>
+          <div className="text-2xl font-bold text-emerald-700 font-mono tabular-nums mt-1">
+            {totalStaffAuditEvents}
           </div>
-          <div className="text-[11px] text-slate-300 mt-1">
-            Immutable · Reserved for software plan & module upgrades
+          <div className="text-xs text-slate-500 mt-1">
+            Logged workstation actions across school staff
           </div>
         </div>
       </div>
@@ -505,20 +406,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
           }`}
         >
           <Shield className="w-3.5 h-3.5 text-blue-700" />
-          <span>School Staff & System Accounts ({users.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('enterprise')}
-          className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-2 ${
-            activeTab === 'enterprise'
-              ? 'bg-white text-slate-900 shadow-2xs'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <KeyRound className="w-3.5 h-3.5 text-amber-600" />
-          <span>Enterprise Admin: Software Plan & Function Upgrade</span>
+          <span>School Staff Accounts ({schoolStaffUsers.length})</span>
         </button>
 
         <button
@@ -535,54 +423,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         </button>
       </div>
 
-      {/* TAB 1: SCHOOL STAFF & SYSTEM ACCOUNTS */}
+      {/* TAB 1: SCHOOL STAFF ACCOUNTS */}
       {activeTab === 'accounts' && (
         <div className="space-y-5">
-          {/* Protected Vendor Enterprise Administrator Card (Non-Editable, Non-Deletable) */}
-          <div className="bg-slate-900 text-white rounded-xl border border-slate-800 p-5 shadow-xs">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-amber-400 font-semibold">
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>SYSTEM-LOCKED VENDOR PROVISIONING ACCOUNT</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono text-slate-300">ID: {enterpriseAccount.id}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-emerald-400">Protected & Non-Deletable</span>
-                </div>
-
-                <h2 className="text-base font-bold text-white flex items-center gap-2">
-                  <span>{enterpriseAccount.fullName}</span>
-                  <span className="text-xs font-mono text-slate-400 font-normal">
-                    (@{enterpriseAccount.username})
-                  </span>
-                </h2>
-
-                <p className="text-xs text-slate-300 max-w-3xl leading-relaxed">
-                  This account is strictly reserved for the software provider and engineering team—not for school principals, administrators, or school staff. It governs commercial software plan upgrades, student capacity limits, module activation, and database recovery. School administrators cannot edit, suspend, downgrade, or delete this account.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <div className="px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 text-xs">
-                  <div className="text-[10px] text-slate-400">Active Software Plan</div>
-                  <div className="font-bold text-white uppercase font-mono">
-                    {license.tier} · {license.maxStudents.toLocaleString()} Students
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('enterprise')}
-                  className="px-3.5 py-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>Open Software Upgrade Console</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
           {/* School Staff Accounts Table & Filters */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
             <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
@@ -645,57 +488,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {/* Row 0: Always show Locked Enterprise Administrator in table for full transparency */}
-                  <tr className="bg-slate-50/90">
-                    <td className="py-3 px-4 font-mono font-bold text-slate-700 whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <span>{enterpriseAccount.id}</span>
-                      </span>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                        <span>{enterpriseAccount.fullName}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
-                        {enterpriseAccount.designation || 'Software Vendor & Provisioning Authority'} ·{' '}
-                        {enterpriseAccount.department || 'Vendor Engineering'}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-slate-600">
-                      @{enterpriseAccount.username}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="text-xs font-bold text-slate-900">
-                        Enterprise Admin (Vendor Only)
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        Software Plan & Function Upgrade
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-[11px] text-slate-600">
-                      <div>Plan, Capacity & Feature Control</div>
-                      <div className="text-slate-400">Not for school staff use</div>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
-                      {enterpriseAccount.lastLogin}
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      <span className="text-xs font-semibold text-slate-700">
-                        System Protected
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <span
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 select-none"
-                        title="Enterprise Administrator account cannot be modified or deleted"
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                        <span>Locked (No Edit / Delete)</span>
-                      </span>
-                    </td>
-                  </tr>
-
                   {filteredStaff.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-8 px-4 text-center text-slate-500">
@@ -882,346 +674,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         </div>
       )}
 
-      {/* TAB 2: ENTERPRISE ADMIN SOFTWARE PLAN & FUNCTION UPGRADE CONSOLE */}
-      {activeTab === 'enterprise' && (
-        <div className="space-y-5">
-          {/* Authority Separation Explanation Header */}
-          <div className="bg-slate-900 text-white rounded-xl p-5 border border-slate-800 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 text-xs text-amber-400 font-semibold">
-                  <KeyRound className="w-4 h-4" />
-                  <span>VENDOR-ONLY ENTERPRISE ADMINISTRATOR CONSOLE</span>
-                </div>
-                <h2 className="text-lg font-bold text-white">
-                  Software Plan Upgrade, Capacity Scaling & Function Activation
-                </h2>
-                <p className="text-xs text-slate-300 max-w-3xl">
-                  The Enterprise Administrator account (<span className="font-mono">@enterprise</span>) is not for school principals or school staff. It is used exclusively by the software provider to upgrade the school’s subscription plan, unlock functional modules, expand student database capacity, and extend commercial validity.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                {onOpenVendorPortal && (
-                  <button
-                    type="button"
-                    onClick={onOpenVendorPortal}
-                    className="px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                  >
-                    <span>Launch Full Vendor Provisioning Hub</span>
-                    <ArrowUpRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {onOpenLicenseModal && (
-                  <button
-                    type="button"
-                    onClick={onOpenLicenseModal}
-                    className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>Enter Commercial Key</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {!isVendorUnlocked ? (
-              <form
-                onSubmit={handleUnlockVendorAuthority}
-                className="bg-slate-800/90 border border-slate-700 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="space-y-0.5">
-                  <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Enterprise Master Passkey Required to Modify Software Plan & Functions</span>
-                  </div>
-                  <p className="text-[11px] text-slate-400">
-                    School staff accounts view this console in read-only mode. Enter the vendor master passkey (Default: <span className="font-mono text-amber-300">ENTERPRISE-2026</span>) to authorize upgrades.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <input
-                    type="text"
-                    value={vendorPasskeyInput}
-                    onChange={(e) => setVendorPasskeyInput(e.target.value)}
-                    placeholder="Enter Vendor Passkey"
-                    className="bg-slate-900 text-white font-mono text-xs px-3 py-2 rounded-lg border border-slate-600 focus:outline-none focus:border-amber-400"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
-                  >
-                    Unlock Upgrades
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <div className="bg-emerald-950/60 border border-emerald-700/80 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-200">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                  <span>
-                    <strong>Enterprise Administrator Authority Active:</strong> You can now upgrade the software plan, toggle functional modules, and scale student capacity below.
-                  </span>
-                </div>
-                {activeUser.role !== 'Enterprise Admin' && (
-                  <button
-                    type="button"
-                    onClick={() => setIsVendorUnlocked(false)}
-                    className="text-[11px] text-emerald-300 hover:text-white underline"
-                  >
-                    Lock Vendor Console
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Software Plan Tier Upgrade Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Plan 1: Evaluation Trial */}
-            <div
-              className={`bg-white rounded-xl p-5 border flex flex-col justify-between space-y-4 ${
-                license.tier === 'trial' ? 'border-blue-600 shadow-sm' : 'border-slate-200'
-              }`}
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-500">For Initial School Testing</span>
-                  {license.tier === 'trial' && (
-                    <span className="text-xs font-bold text-blue-700">Current Plan</span>
-                  )}
-                </div>
-                <h3 className="text-base font-bold text-slate-900">Evaluation Trial Edition</h3>
-                <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                  30 Days · 500 Students
-                </div>
-                <p className="text-xs text-slate-600">
-                  Temporary evaluation environment for school onboarding, fee structure setup, and cashier training.
-                </p>
-                <div className="pt-2 space-y-1.5 text-xs text-slate-700 border-t border-slate-100">
-                  <div>· Maximum 500 Student Profiles</div>
-                  <div>· Standard Counter Fee Collection</div>
-                  <div>· Barcode Student ID Card Preview</div>
-                  <div>· Local JSON Snapshot Backups</div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={!isVendorUnlocked}
-                onClick={() => handleUpgradeSoftwarePlan('trial', 500, 30)}
-                className={`w-full py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
-                  !isVendorUnlocked
-                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                    : license.tier === 'trial'
-                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-800'
-                    : 'bg-slate-900 hover:bg-slate-800 text-white'
-                }`}
-              >
-                {license.tier === 'trial' ? 'Reset 30-Day Trial Plan' : 'Switch to Trial Plan'}
-              </button>
-            </div>
-
-            {/* Plan 2: Standard Academic Edition */}
-            <div
-              className={`bg-white rounded-xl p-5 border flex flex-col justify-between space-y-4 ${
-                license.tier === 'standard' ? 'border-blue-600 shadow-sm' : 'border-slate-200'
-              }`}
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-blue-700">For Medium High Schools</span>
-                  {license.tier === 'standard' && (
-                    <span className="text-xs font-bold text-blue-700">Current Plan</span>
-                  )}
-                </div>
-                <h3 className="text-base font-bold text-slate-900">Standard Academic Plan</h3>
-                <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                  1 Year · 2,000 Students
-                </div>
-                <p className="text-xs text-slate-600">
-                  Annual commercial license for established schools requiring multi-staff accounts and daily audit registers.
-                </p>
-                <div className="pt-2 space-y-1.5 text-xs text-slate-700 border-t border-slate-100">
-                  <div>· Up to 2,000 Active Student Ledgers</div>
-                  <div>· Multi-User RBAC (Admin, Cashier, Viewer)</div>
-                  <div>· Bulk A4 Landscape ID Card PDF Export</div>
-                  <div>· WhatsApp Due Notice Integration</div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={!isVendorUnlocked}
-                onClick={() => handleUpgradeSoftwarePlan('standard', 2000, 365)}
-                className={`w-full py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
-                  !isVendorUnlocked
-                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                    : 'bg-blue-700 hover:bg-blue-600 text-white'
-                }`}
-              >
-                {license.tier === 'standard'
-                  ? 'Renew Standard Plan (+1 Year)'
-                  : 'Upgrade to Standard Plan'}
-              </button>
-            </div>
-
-            {/* Plan 3: Enterprise Perpetual Edition */}
-            <div
-              className={`bg-white rounded-xl p-5 border flex flex-col justify-between space-y-4 ${
-                license.tier === 'enterprise' ? 'border-emerald-600 shadow-sm' : 'border-slate-200'
-              }`}
-            >
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-700">
-                    For Large Institutions & Academies
-                  </span>
-                  {license.tier === 'enterprise' && (
-                    <span className="text-xs font-bold text-emerald-700">Current Plan</span>
-                  )}
-                </div>
-                <h3 className="text-base font-bold text-slate-900">
-                  Enterprise Perpetual Plan
-                </h3>
-                <div className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                  Lifetime · 10,000 Students
-                </div>
-                <p className="text-xs text-slate-600">
-                  Unrestricted commercial deployment with lifetime validity, all functional modules enabled, and full capacity.
-                </p>
-                <div className="pt-2 space-y-1.5 text-xs text-slate-700 border-t border-slate-100">
-                  <div>· 10,000+ Student Registration Capacity</div>
-                  <div>· Lifetime Validity (Valid until 2099)</div>
-                  <div>· All 8 Functional Modules Unlocked</div>
-                  <div>· Priority Cryptographic Backup Recovery</div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={!isVendorUnlocked}
-                onClick={() => handleUpgradeSoftwarePlan('enterprise', 10000, 36500)}
-                className={`w-full py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
-                  !isVendorUnlocked
-                    ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                    : 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                }`}
-              >
-                {license.tier === 'enterprise'
-                  ? 'Re-Verify Enterprise Perpetual Plan'
-                  : 'Upgrade to Enterprise Perpetual'}
-              </button>
-            </div>
-          </div>
-
-          {/* Function & Module Upgrade Switches (Controlled by Enterprise Admin) */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  Software Function & Module Upgrade Switches
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Enable or restrict core functional capabilities on this school workstation (Requires Enterprise Administrator authorization)
-                </p>
-              </div>
-              <div className="text-xs font-mono text-slate-600">
-                License Key: <strong className="text-slate-900">{license.licenseKey}</strong> ·{' '}
-                <span>{daysRemaining > 3000 ? 'Perpetual' : `${daysRemaining} days left`}</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {(
-                [
-                  {
-                    key: 'feeCollection',
-                    title: 'Counter Fee Collection & Receipts',
-                    desc: 'Fast barcode cashier desk & dual thermal/A4 receipts'
-                  },
-                  {
-                    key: 'barcodeIdCards',
-                    title: 'Code-128 Barcode & QR ID Cards',
-                    desc: 'CR80 landscape student ID card PDF & HTML generator'
-                  },
-                  {
-                    key: 'whatsappAlerts',
-                    title: 'WhatsApp Payment Due Reminders',
-                    desc: 'Automated one-click parent due notice dispatch'
-                  },
-                  {
-                    key: 'financialReports',
-                    title: 'Financial & Collection Analytics',
-                    desc: 'Daily cashier register, head-wise & class-wise reports'
-                  },
-                  {
-                    key: 'cloudBackup',
-                    title: 'Database Snapshot & Recovery',
-                    desc: 'Encrypted JSON database export & point-in-time restore'
-                  },
-                  {
-                    key: 'auditLogs',
-                    title: 'Tamper-Evident Audit Trail',
-                    desc: 'Chronological financial & security event tracking'
-                  },
-                  {
-                    key: 'multiUserAccess',
-                    title: 'Multi-Staff RBAC Workstations',
-                    desc: 'Separate Administrator, Accountant, and Viewer logins'
-                  },
-                  {
-                    key: 'unlimitedStudents',
-                    title: 'High-Volume Student Capacity',
-                    desc: 'Expand beyond standard 500-student institution cap'
-                  }
-                ] as { key: keyof LicenseFeatures; title: string; desc: string }[]
-              ).map((mod) => {
-                const isEnabled = license.features[mod.key];
-                return (
-                  <div
-                    key={mod.key}
-                    className={`p-3.5 rounded-lg border flex flex-col justify-between gap-3 ${
-                      isEnabled ? 'bg-white border-slate-200' : 'bg-slate-50 border-slate-200 opacity-75'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-900">{mod.title}</span>
-                        <span
-                          className={`text-[11px] font-semibold ${
-                            isEnabled ? 'text-emerald-700' : 'text-slate-400'
-                          }`}
-                        >
-                          {isEnabled ? 'Enabled' : 'Disabled'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-1">{mod.desc}</p>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={!isVendorUnlocked}
-                      onClick={() => handleToggleSoftwareFeature(mod.key)}
-                      className={`w-full py-1.5 px-2.5 rounded text-xs font-semibold border transition-colors ${
-                        !isVendorUnlocked
-                          ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
-                          : isEnabled
-                          ? 'bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-700 border-slate-300'
-                          : 'bg-blue-700 hover:bg-blue-600 text-white border-blue-700'
-                      }`}
-                    >
-                      {isEnabled ? 'Disable Function' : 'Activate Function'}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: ROLE SECURITY & FINANCIAL LIMITS MATRIX */}
+      {/* TAB 2: ROLE SECURITY & FINANCIAL LIMITS MATRIX */}
       {activeTab === 'permissions' && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden">
           <div className="p-4 border-b border-slate-200">
@@ -1229,7 +682,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
               Role-Based Access Control (RBAC) & Financial Authority Matrix
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Clear separation between the vendor’s immutable Enterprise Administrator account and school operational roles
+              Operational permissions and financial guardrails across school staff roles
             </p>
           </div>
 
@@ -1238,12 +691,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
               <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
                 <tr>
                   <th className="py-3 px-4">System Capability / Operation</th>
-                  <th className="py-3 px-4">
-                    <div className="text-slate-900 font-bold">Enterprise Admin</div>
-                    <div className="text-[10px] text-amber-700 font-normal">
-                      Software Vendor Only (Locked)
-                    </div>
-                  </th>
                   <th className="py-3 px-4">
                     <div className="text-blue-900 font-bold">School Administrator</div>
                     <div className="text-[10px] text-slate-500 font-normal">
@@ -1267,57 +714,37 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
               <tbody className="divide-y divide-slate-200">
                 {[
                   {
-                    capability: 'Software Plan Upgrade, License Validity & Module Provisioning',
-                    ent: 'Full Authority',
-                    admin: 'Restricted (Vendor Only)',
-                    acc: 'Restricted',
-                    view: 'Restricted'
-                  },
-                  {
-                    capability: 'Account Deletability & Profile Modification',
-                    ent: 'Immutable (Locked)',
-                    admin: 'Editable & Deletable',
-                    acc: 'Editable & Deletable',
-                    view: 'Editable & Deletable'
-                  },
-                  {
                     capability: 'Fee Collection Counter, Barcode Scan & Receipt Printing',
-                    ent: 'Permitted',
                     admin: 'Full Access',
                     acc: 'Full Access',
                     view: 'Read-Only'
                   },
                   {
                     capability: 'Default Maximum Fee Concession / Discount Approval',
-                    ent: 'Unlimited',
                     admin: 'Up to ₹25,000 (Configurable)',
                     acc: 'Up to ₹2,500 (Configurable)',
                     view: '₹0 (No Concession Rights)'
                   },
                   {
                     capability: 'Receipt Cancellation & Ledger Reversal',
-                    ent: 'Permitted',
                     admin: 'Permitted',
                     acc: 'Configurable per Cashier',
                     view: 'Restricted'
                   },
                   {
                     capability: 'Class-wise Fee Structure & Billing Policy Setup',
-                    ent: 'Permitted',
                     admin: 'Full Access',
                     acc: 'View Only',
                     view: 'Hidden'
                   },
                   {
                     capability: 'Add, Edit, Suspend or Delete School Staff Accounts',
-                    ent: 'Permitted',
                     admin: 'Full School Staff Control',
                     acc: 'Hidden',
                     view: 'Hidden'
                   },
                   {
                     capability: 'Financial Audit Log & Database Backup / Restore',
-                    ent: 'Full Access',
                     admin: 'Full Access',
                     acc: 'Hidden',
                     view: 'Reports View Only'
@@ -1325,8 +752,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                 ].map((row, idx) => (
                   <tr key={idx} className="hover:bg-slate-50">
                     <td className="py-3 px-4 font-semibold text-slate-900">{row.capability}</td>
-                    <td className="py-3 px-4 font-semibold text-slate-800">{row.ent}</td>
-                    <td className="py-3 px-4 text-slate-700">{row.admin}</td>
+                    <td className="py-3 px-4 text-slate-700 font-medium">{row.admin}</td>
                     <td className="py-3 px-4 text-slate-700">{row.acc}</td>
                     <td className="py-3 px-4 text-slate-500">{row.view}</td>
                   </tr>
@@ -1505,10 +931,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
                     <span>Account Active for Login</span>
                   </label>
                 </div>
-              </div>
-
-              <div className="text-[11px] text-slate-500">
-                Note: The <strong>Enterprise Administrator</strong> role is reserved strictly for software plan and feature provisioning and cannot be assigned to school personnel.
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">

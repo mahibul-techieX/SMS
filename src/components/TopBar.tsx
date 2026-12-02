@@ -10,12 +10,17 @@ import {
   CheckCircle2,
   HardDrive,
   XCircle,
-  CloudOff
+  CloudOff,
+  Cloud,
+  KeyRound,
+  ShieldCheck,
+  Clock
 } from 'lucide-react';
 import { db } from '../services/db';
-import { User, Student } from '../types';
+import { User, Student, EnterpriseLicense } from '../types';
 import { SchoolCrest } from './SchoolGraphics';
 import { useBackupReminder } from '../services/backupReminderService';
+import { isGoogleDriveConnected, subscribeDriveAuth } from '../services/googleDriveService';
 
 interface TopBarProps {
   activeView: string;
@@ -24,10 +29,25 @@ interface TopBarProps {
   onOpenDueReport: () => void;
   onLogout: () => void;
   onOpenLicenseModal?: () => void;
-  onOpenVendorPortal?: () => void;
   onToggleSidebar: () => void;
   dbError?: string | null;
   onClearDbError?: () => void;
+}
+
+function formatCountdownText(validUntil: string): string {
+  if (validUntil.startsWith('209') || validUntil.startsWith('210')) {
+    return 'Lifetime';
+  }
+  const target = new Date(`${validUntil}T23:59:59`).getTime();
+  const diff = target - Date.now();
+  if (Number.isNaN(target) || diff <= 0) {
+    return '00d 00h 00m 00s (Expired)';
+  }
+  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+  const minutes = Math.floor((diff / (1000 * 60)) % 60);
+  const seconds = Math.floor((diff / 1000) % 60);
+  return `${String(days).padStart(2, '0')}d ${String(hours).padStart(2, '0')}h ${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}s`;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -39,9 +59,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   dbError,
   onClearDbError
 }) => {
-  const [settings] = useState(db.getSettings());
+  const [settings, setSettings] = useState(db.getSettings());
   const [activeUser, setActiveUser] = useState<User>(db.getActiveUser());
   const [users, setUsers] = useState<User[]>(db.getUsers());
+  const [license, setLicense] = useState<EnterpriseLicense>(db.getLicense());
+  const [countdownText, setCountdownText] = useState<string>(() =>
+    formatCountdownText(db.getLicense().validUntil)
+  );
+  const [driveConnected, setDriveConnected] = useState<boolean>(() => isGoogleDriveConnected());
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [searchResults, setSearchResults] = useState<Student[]>([]);
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
@@ -51,14 +76,32 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const { isOverdue, formattedDate } = useBackupReminder();
   const isAdmin = activeUser.role === 'Administrator' || activeUser.role === 'Enterprise Admin';
+  const planDisplayName = license.isTrial || license.tier === 'trial' ? 'Trial' : 'Professional';
 
   useEffect(() => {
-    const syncUsers = () => {
+    const syncState = () => {
+      const currLic = db.getLicense();
       setUsers(db.getUsers());
       setActiveUser(db.getActiveUser());
+      setSettings(db.getSettings());
+      setLicense(currLic);
+      setCountdownText(formatCountdownText(currLic.validUntil));
+      setDriveConnected(isGoogleDriveConnected());
     };
-    window.addEventListener('schooldesk:user-changed', syncUsers);
-    return () => window.removeEventListener('schooldesk:user-changed', syncUsers);
+    window.addEventListener('schooldesk:user-changed', syncState);
+    window.addEventListener('schooldesk:license-updated', syncState);
+    window.addEventListener('storage', syncState);
+    const unsubDrive = subscribeDriveAuth(() => {
+      setDriveConnected(isGoogleDriveConnected());
+    });
+    const interval = setInterval(syncState, 1000);
+    return () => {
+      window.removeEventListener('schooldesk:user-changed', syncState);
+      window.removeEventListener('schooldesk:license-updated', syncState);
+      window.removeEventListener('storage', syncState);
+      unsubDrive();
+      clearInterval(interval);
+    };
   }, []);
 
   useEffect(() => {
@@ -218,8 +261,50 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
-        {/* Right: New Admission (Admin only), User Info (xl+), Sign Out */}
+        {/* Right: License Key Info, New Admission (Admin only), User Info (xl+), Sign Out */}
         <div className="flex items-center gap-2.5 shrink-0">
+          {/* License Key Info Badge in Header */}
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenLicenseModal) {
+                onOpenLicenseModal();
+              } else {
+                onNavigate('settings');
+              }
+            }}
+            title={`Active License Key: ${license.licenseKey} · Plan: ${planDisplayName} · Valid till ${license.validUntil} · Countdown: ${countdownText}`}
+            className="hidden lg:flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-800 border border-slate-700 hover:border-amber-400/60 transition-colors text-left"
+          >
+            <div className="w-7 h-7 rounded-md bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
+              <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+            </div>
+            <div className="leading-tight">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.2 rounded ${
+                    planDisplayName === 'Professional'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                      : 'bg-amber-400/20 text-amber-300 border border-amber-400/30'
+                  }`}
+                >
+                  {planDisplayName}
+                </span>
+                <span className="text-[11px] font-mono text-slate-200 font-semibold">
+                  {license.licenseKey}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 text-[10px] font-mono text-slate-400 mt-0.5">
+                <span>Valid till {license.validUntil}</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-amber-300 font-bold tabular-nums flex items-center gap-1">
+                  <Clock className="w-2.5 h-2.5" />
+                  <span>{countdownText}</span>
+                </span>
+              </div>
+            </div>
+          </button>
+
           {isAdmin && (
             <button
               type="button"
@@ -348,8 +433,8 @@ export const TopBar: React.FC<TopBarProps> = ({
               : 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900'
           }`}
         >
-          {/* Left: Database Connection Status */}
-          <div className="flex items-center gap-2 min-w-0">
+          {/* Left: Database Connection Status & License Key Summary */}
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             {isOverdue ? (
               <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             ) : (
@@ -365,11 +450,37 @@ export const TopBar: React.FC<TopBarProps> = ({
             </span>
             <span className="hidden sm:inline-flex items-center gap-1 text-slate-600 font-mono text-[11px] tabular-nums">
               <Database className="w-3 h-3 text-slate-500" />
-              {db.getAllStudents().length} students
+              {db.getAllStudents().length}/{license.maxStudents.toLocaleString('en-IN')} students
             </span>
+            <span className="hidden md:inline text-slate-400" aria-hidden="true">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenLicenseModal) {
+                  onOpenLicenseModal();
+                } else {
+                  onNavigate('settings');
+                }
+              }}
+              className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-800 hover:text-blue-950 transition-colors"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-blue-700" />
+              <span>Key:</span>
+              <span className="font-mono font-bold">{license.licenseKey}</span>
+              <span>·</span>
+              <span className="font-bold text-slate-900">{planDisplayName}</span>
+              <span>·</span>
+              <span className="text-slate-700">Valid till {license.validUntil}</span>
+              <span>·</span>
+              <span className="font-mono font-bold text-emerald-800 tabular-nums">
+                {countdownText}
+              </span>
+            </button>
           </div>
 
-          {/* Right: Backup Status & Google Drive Pending Notice */}
+          {/* Right: Backup Status & Google Drive Live Connection Notice */}
           <div className="flex items-center gap-3 text-[11px] text-slate-600">
             <button
               type="button"
@@ -384,13 +495,24 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="hidden md:inline text-slate-300" aria-hidden="true">
               |
             </span>
-            <span
-              className="hidden md:inline-flex items-center gap-1 text-slate-500"
-              title="Online Google Drive backup connectivity is pending setup"
+            <button
+              type="button"
+              onClick={() => onNavigate('settings')}
+              className="hidden md:inline-flex items-center gap-1 hover:text-blue-700 transition-colors"
+              title="Click to manage Google Drive backup connection in School Settings"
             >
-              <CloudOff className="w-3.5 h-3.5 text-slate-400" />
-              <span>Google Drive sync: Pending</span>
-            </span>
+              {driveConnected ? (
+                <>
+                  <Cloud className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="text-emerald-800 font-semibold">Google Drive sync: Connected</span>
+                </>
+              ) : (
+                <>
+                  <CloudOff className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Google Drive sync: Connect in Settings</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
       )}

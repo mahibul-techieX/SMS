@@ -319,7 +319,9 @@ export const AddEditStudentModal: React.FC<AddEditStudentModalProps> = ({
                   className={`${INPUT_CLASS} font-mono font-semibold text-blue-900`}
                 />
                 <p className="text-[11px] text-slate-400 mt-1">
-                  {studentToEdit ? 'Existing ID is preserved' : 'Uses school-name initials'}
+                  {studentToEdit
+                    ? 'Existing ID is preserved'
+                    : 'School initials + 2-digit year + 4-digit serial'}
                 </p>
               </div>
 
